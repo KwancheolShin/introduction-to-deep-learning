@@ -1,0 +1,1505 @@
+% !TeX program = xelatex
+% Slides for sections 10-11 (Transformer, GPT), following the rewritten notes
+% sec10_11_transformer_gpt.tex. Same look as slides_lm1-3 (slides_preamble.tex).
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{slides_preamble}
+
+\title[Transformer와 GPT]{Transformer와 GPT}
+\subtitle{자연어 처리와 언어모델 \quad 10--11절}
+\date{딥러닝개론및연습 $\cdot$ 2026년 2학기}
+
+\begin{document}
+
+% =================================================
+\begin{frame}[plain]\titlepage\end{frame}
+
+\begin{frame}{여기서 다룰 질문}
+\begin{keybox}[여기서 다룰 질문]
+\begin{itemize}
+\item 9절의 seq2seq는 어텐션을 넣어도 Encoder와 Decoder가 RNN이라 한 단어씩 순서대로 계산한다.
+  \textbf{RNN 없이 어텐션만으로} 문장을 읽고 쓸 수 있을까?
+  \hfill $\to$ self-attention, Transformer (10절)
+\item 그 블록으로 5--7절과 같은 언어모델 (다음 단어 맞히기)을 만들면?
+  \hfill $\to$ GPT (11절)
+\item 이 작은 GPT에서 ChatGPT 같은 대화형 언어모델까지 무엇이 더해졌나?
+\end{itemize}
+\end{keybox}
+\vskip2mm
+self-attention은 손으로 계산할 수 있는 작은 예 \w{"the cat sat"}으로 한 단계씩 만든다.
+\end{frame}
+
+\begin{frame}{목차}
+\setcounter{tocdepth}{1}
+\tableofcontents[firstsection=-8]
+\end{frame}
+
+\setcounter{section}{9}
+% =================================================
+\section{어텐션만으로: Transformer}
+% =================================================
+
+\subsection{지금까지의 이야기와 남은 문제}
+
+\begin{frame}{지금까지의 이야기}
+5절부터 푼 문제는 하나였다. \textbf{앞의 단어들을 보고 다음 단어를 맞히는 것} (언어모델).
+\vskip1mm
+\begin{itemize}
+\item \textbf{RNN} (6절): 단어를 하나씩 읽으며 은닉 상태 $\vect h_t$를 만든다.
+  $\vect h_t$는 $\vect h_{t-1}$에 새 단어 $\vect x_t$를 섞어 만들므로 앞 단어들의 정보가 들어 있다.
+\item \textbf{LSTM} (7절): 먼 앞의 정보가 흐려지는 문제를 기억 셀과 게이트로 줄였다.
+\item \textbf{seq2seq} (8절): Encoder가 원문을 벡터로 요약하고, Decoder가 번역문을 한 단어씩 만든다.
+  Decoder가 하는 일도 ``앞의 번역 단어들 (그리고 원문)을 보고 다음 단어 맞히기''이다.
+\item \textbf{어텐션} (9절): Encoder의 모든 은닉 상태 $\vect{hs}$를 남겨 두고, Decoder가 단어를 낼
+  때마다 필요한 행을 \textbf{가중치로 골라} 본다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{남은 문제: RNN은 느리다}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.6\textwidth}
+\sfig[6.2cm]{t10_rnn_vs_sa}
+\end{column}
+\begin{column}{0.38\textwidth}
+\small
+\begin{itemize}
+\item 1: 9절의 어텐션은 Decoder LSTM \textbf{위에} 얹혀 있다.
+  $\vect h_t$가 query가 되어 Encoder의 $\vect{hs}$를 조회한다.
+\item LSTM은 $\vect h_{t-1}$이 있어야 $\vect h_t$를 구하므로 \textbf{한 단어씩 순서대로} 계산한다.
+  단어가 $64$개이면 $64$번을 차례로.
+\item GPU의 장점 (많은 계산을 동시에)을 살리지 못한다.
+\item 2: self-attention에는 \textbf{LSTM 계층이 없다}.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{RNN을 빼면 무엇이 사라지나}
+\begin{itemize}
+\item RNN이 해 주던 일은 \textbf{문맥을 섞는 것}이었다.
+\item RNN 없이 Embedding만 있으면 위치 $t$의 벡터 $\vect x_t$는 그 단어 하나의 벡터일 뿐이다.
+  \w{"the cat sat"}의 \w{sat}은 ``앉았다''만 알고 \textbf{누가} 앉았는지 모른다.
+\end{itemize}
+\vskip2mm
+\begin{keybox}[아이디어: 문맥을 전달받지 말고 직접 찾아보자]
+RNN은 문맥을 앞에서부터 한 칸씩 \textbf{전달}한다.
+9절의 어텐션은 필요한 단어를 내적으로 \textbf{찾아서} 가중합으로 가져왔다.
+이것을 \textbf{한 문장 안에서} 하면 된다: 각 단어가 같은 문장의 단어들을 보고, 그 가중합으로
+자기 벡터를 새로 만든다. 이것이 \textbf{self-attention}이다.
+\end{keybox}
+\vskip1mm
+모든 단어의 계산이 서로를 기다리지 않으므로 행렬 곱 몇 번으로 \textbf{동시에} 할 수 있다.
+2017년의 \textbf{Transformer}는 RNN을 없애고 self-attention만으로 Encoder와 Decoder를 만들었다.
+\end{frame}
+
+\begin{frame}{모델의 흐름}
+\begin{center}
+\small
+\begin{tabular}{@{}>{\raggedright}p{38mm}>{\raggedright\arraybackslash}p{100mm}@{}}
+\toprule
+모델 & 한 일 \\
+\midrule
+seq2seq (2014) & RNN Encoder와 RNN Decoder로 번역한다 (8절) \\
+어텐션 seq2seq (2015) & Decoder가 Encoder의 $\vect{hs}$ 가운데 필요한 행을 골라 본다 (9절) \\
+Transformer (2017) & ``RNN이 꼭 필요한가?'' Encoder 안, Decoder 안에서도 RNN 대신 어텐션을 쓴다.
+  여전히 번역용 encoder-decoder 모델이다 (10절) \\
+GPT (2018) & Decoder 쪽만 떼어 다음 단어 맞히기 (언어모델)에 쓴다 (11절) \\
+BERT (2018) & Encoder 쪽만 떼어 가린 단어 맞히기에 쓴다 (11절) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+
+% -------------------------------------------------
+\subsection{9절의 어텐션을 다시 보기: query, key, value}
+
+\begin{frame}{9절의 어텐션: 벡터가 하는 역할은 세 가지}
+\[
+s_j=\vect h\cdot\vect{hs}_j,\qquad \vect a=\softmax(\vect s),\qquad \vect c=\sum_{j=1}^{T}a_j\,\vect{hs}_j
+\]
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+역할 & 하는 일 & 이름 & 9절에서 \\
+\midrule
+찾는 쪽 & 내적의 한쪽. ``나는 이런 것을 찾는다'' & \textbf{query} $\vect q$ & Decoder의 $\vect h$ \\
+찾아지는 쪽 & 내적의 다른 쪽. ``나는 이런 단어다'' & \textbf{key} $\vect k_j$ & Encoder의 $\vect{hs}_j$ \\
+가져올 내용 & 가중치가 정해진 뒤 더해지는 벡터 & \textbf{value} $\vect v_j$ & Encoder의 $\vect{hs}_j$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\vskip1mm
+\begin{itemize}
+\item 9절에서는 key와 value가 모두 $\vect{hs}_j$여서 두 역할을 나눌 필요를 못 느꼈다.
+\item 도서관에 비유하면 검색어가 query, 책의 제목이나 색인이 key, 책의 내용이 value이다.
+  제목으로 고르지만 가져와 읽는 것은 내용이다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{어원: 부드러운 사전 조회 (soft lookup)}
+query, key, value는 \textbf{key로 value를 찾아 꺼내는 저장소}
+(데이터베이스, Python의 \texttt{dict})에서 온 이름이다.
+\begin{lstlisting}
+memory = {"the": "info A", "cat": "info B", "sat": "info C"}
+memory["cat"]        # -> "info B"
+\end{lstlisting}
+보통의 조회 (hard lookup)는 \textbf{똑같은} key의 value \textbf{하나}를 돌려준다. 같다/다르다의 판정이라 미분할 수 없다.
+\begin{keybox}[어텐션은 이것을 부드럽게 바꾼 것]
+\small
+\begin{itemize}
+\item query를 \textbf{모든} key와 비교해 점수 (내적)를 매기고, softmax로 가중치를 만든다.
+\item value들을 \textbf{가중치만큼 섞어} 돌려준다.
+\item 모두 미분할 수 있으므로 $W_Q,W_K,W_V$를 역전파로 학습한다.
+\end{itemize}
+가중치가 한 key에 $1$로 몰리면 보통의 조회와 같다. 곧 \textbf{미분할 수 있는 사전 조회}이다.
+\end{keybox}
+\end{frame}
+
+
+\begin{frame}{영어 문장을 읽는 사람에 비유하면}
+동사 하나를 볼 때 우리는 묻는다.
+\begin{itemize}
+\item \textbf{query}: ``이 동사가 찾아봐야 할 단어는? $\Rightarrow$ 주어''
+\item \textbf{key}: 주어 쪽에는 ``나는 주어예요''라는 \textbf{딱지}가 붙어 있다.
+  동사의 query는 이 딱지를 보고 주어를 찾는다.
+\item \textbf{value}: 주어는 \w{I}일 수도 \w{you}일 수도 있다. 같은 딱지로 찾아지지만
+  넘겨주는 \textbf{내용}은 ``1인칭''과 ``2인칭''으로 다르다. 그래서 key와 따로 value가 있다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{비유를 실제 모델에 맞추려면}
+\begin{remarkbox}[실제 모델에 맞추려면]
+\begin{itemize}
+\item \textbf{질문은 문법에만 있지 않다.} 대명사가 가리키는 명사, 바로 앞 단어, 같은 주제의 단어 등
+  다음 단어를 맞히는 데 도움이 되면 무엇이든 된다. 가르쳐 주지 않고, loss를 줄이다 보니 생긴다.
+\item \textbf{한 단어가 여러 질문을 동시에 던진다.} 그래서 세트를 여러 개 둔다 (multi-head, 10.6절).
+\item \textbf{딱지가 사람 말로 적혀 있지 않다.} 실제 벡터는 수십--수백 차원이고 의미가 흩어져 있다.
+\end{itemize}
+\end{remarkbox}
+\end{frame}
+
+\begin{frame}{세 역할로 다시 쓴 어텐션}
+\[
+\boxed{\;s_j=\vect q\cdot\vect k_j,\qquad \vect a=\softmax(\vect s),\qquad \vect o=\sum_{j=1}^{T}a_j\,\vect v_j\;}
+\]
+\sfig[3.1cm]{t10_qkv_roles}
+\figcap{query와 key의 내적으로 가중치를 정하고, 그 가중치로 value를 더한다.}
+\vskip1mm
+\begin{itemize}
+\item 9절의 어텐션은 $\vect q=\vect h$, $\vect k_j=\vect v_j=\vect{hs}_j$로 놓은 것이다.
+\item 출력은 9절에서 $\vect c$ (맥락 벡터)라 불렀는데, 이제부터 $\vect o$ (output)라 부른다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{self-attention: 세 역할을 한 문장에서}
+이제 query, key, value를 \textbf{어디서 가져오느냐}만 바꾼다.
+\vskip2mm
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{remarkbox}[9절의 어텐션]
+query는 번역문 (Decoder)에서, key와 value는 원문 (Encoder)에서 왔다.
+\textbf{두 문장 사이}의 어텐션이다.
+\end{remarkbox}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{keybox}[self-attention]
+입력은 한 문장의 단어 벡터 $X$ 하나뿐이다.
+같은 $X$에서 query도, key와 value도 나온다.
+\end{keybox}
+\end{column}
+\end{columns}
+\vskip3mm
+곧 문장의 각 단어가 \textbf{차례로 query가 되어} 같은 문장의 모든 단어 (자기 포함)를 본다.
+\vskip2mm
+다음 장의 그림이 self-attention의 계산 전체이다.
+이 절의 나머지는 모두 이 그림의 한 부분을 계산하거나, 이 그림에 무엇을 더하는 것이다.
+\end{frame}
+
+\begin{frame}{self-attention의 전체 계산}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.62\textwidth}
+\sfig[7.0cm]{t10_sa_full}
+\end{column}
+\begin{column}{0.36\textwidth}
+\small
+\begin{itemize}
+\item 아래에서 위로 1--4의 순서로 계산한다.
+\item 단어 수 $T=3$ (\w{the cat sat}), 차원 $d=2$.
+\item 칸 하나가 숫자 하나, 행 하나가 단어 하나이다.
+\item 노란 행은 \w{sat} 한 단어의 계산을 따라간 것이다.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{0. 입력 $X$ \hfill {\normalsize $T\times d$}}
+\[
+X=\begin{bmatrix}\text{---}\ \vect x_1\ \text{---}\\ \vdots\\ \text{---}\ \vect x_T\ \text{---}\end{bmatrix},
+\qquad
+\vect x_i=E[w_i]+\vect p_i
+\]
+\begin{itemize}
+\item 행 $i$가 단어 $i$의 벡터 $\vect x_i$ ($1\times d$)이다. 단어 벡터에 위치 벡터를 더한 것이다.
+\item $E$: \textbf{Embedding 층}의 가중치 행렬 ($V\times d$, $V$는 어휘 수). 행 하나가 단어 하나의 벡터.
+\item $w_i$: $i$번째 단어의 ID (어휘 안의 번호). $E[w_i]$는 $E$의 $w_i$번째 행이다.
+\item $\vect p_i$: 위치 $i$의 위치 벡터 (10.5절).
+\end{itemize}
+\vskip1mm
+Embedding의 행은 작은 난수로 시작해 다음 단어 맞히기의 loss로 다른 모든 가중치와
+\textbf{함께} 학습된다. 둘째 블록부터의 $X$는 앞 블록의 출력이다.
+\end{frame}
+
+\begin{frame}{1. query, key, value \quad 2. 점수}
+\textbf{1.} \hfill $W_Q,W_K,W_V$: $d\times d$,\quad $Q,K,V$: $T\times d$
+\[
+Q=XW_Q,\quad K=XW_K,\quad V=XW_V
+\qquad(\text{행마다 }\vect q_i=\vect x_iW_Q,\ \dots)
+\]
+\begin{itemize}
+\item $\vect q_i$: 단어 $i$가 찾는 것. $\vect k_i$: 단어 $i$를 찾을 때 쓰는 꼬리표.
+  $\vect v_i$: 단어 $i$가 뽑히면 넘겨주는 내용.
+\item 세 행렬은 모든 단어가 같이 쓰고, \textbf{학습되는 가중치}이다.
+\end{itemize}
+\vskip2mm
+\textbf{2.} \hfill $S$: $T\times T$
+\[
+S=QK^{\top},\qquad s_{ij}=\vect q_i\cdot\vect k_j
+\]
+\begin{itemize}
+\item $s_{ij}$: 단어 $i$가 단어 $j$를 얼마나 찾는가. 행 $i$는 보는 단어 (query), 열 $j$는 보이는 단어 (key).
+\item 실제로는 $\sqrt d$로 나눈 $QK^{\top}/\sqrt d$를 쓴다 (10.3절).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{3. 가중치 \quad 4. 출력}
+\textbf{3.} \hfill $A$: $T\times T$
+\[
+A=\softmax(S)\ (\text{행마다}),\qquad a_{ij}=\frac{e^{s_{ij}}}{\sum_{m=1}^{T}e^{s_{im}}},\qquad \sum_{j=1}^{T}a_{ij}=1
+\]
+\begin{itemize}
+\item 행 $i$는 단어 $i$가 각 단어 $j$에 주는 주의의 비율이다.
+\item $A$는 학습되는 값이 아니라 \textbf{문장이 들어올 때마다 새로 계산되는} 값이다.
+\end{itemize}
+\vskip2mm
+\textbf{4.} \hfill $O$: $T\times d$
+\[
+O=AV,\qquad \vect o_i=\sum_{j=1}^{T}a_{ij}\,\vect v_j
+\]
+\begin{itemize}
+\item $\vect o_i$는 value들을 단어 $i$의 가중치로 섞은 것, 곧 \textbf{문맥을 담은 단어 $i$의 새 벡터}이다.
+\item $O$는 $X$와 shape이 같으므로 다시 다음 층의 입력이 될 수 있다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{네 단계를 한 줄로}
+\[
+\boxed{\;Q=XW_Q,\quad K=XW_K,\quad V=XW_V,\qquad O=\softmax\!\Big(\frac{QK\T}{\sqrt d}\Big)V\;}
+\]
+\vskip3mm
+\begin{itemize}
+\item 행렬 곱 두 번 ($QK\T$, $AV$)으로 모든 단어의 출력이 한꺼번에 나온다.
+\item RNN과 달리 어떤 행도 다른 행의 계산을 기다리지 않는다.
+  이것이 ``동시에 계산한다''의 뜻이다.
+\end{itemize}
+\end{frame}
+
+
+
+\begin{frame}{self-attention을 한 문장으로}
+\begin{keybox}[self-attention을 한 문장으로]
+문장의 \textbf{단어마다} 세 벡터를 만든다. 모든 단어가 같은 $W_Q$, $W_K$, $W_V$를 공유한다.
+\begin{itemize}
+\item \textbf{query} $\vect q_i=\vect x_iW_Q$: 단어 $i$가 무엇을 찾는가
+\item \textbf{key}~~~$\vect k_j=\vect x_jW_K$: 단어 $j$는 어떤 단어인가 (꼬리표)
+\item \textbf{value} $\vect v_j=\vect x_jW_V$: 단어 $j$가 뽑히면 무엇을 넘겨주는가
+\end{itemize}
+query와 key의 내적이 점수 $S$, 행마다 softmax를 취한 것이 가중치 $A$이다.
+그 가중치로 value를 더한 \textbf{출력} $\vect o_i=\sum_ja_{ij}\vect v_j$가
+\textbf{문맥을 담은 새 단어 벡터}이다.
+\end{keybox}
+\vskip2mm
+한 단어는 두 입장에 다 선다. 보는 쪽일 때는 자기 query를, 보이는 쪽일 때는 자기 key와 value를 쓴다.
+\end{frame}
+
+% -------------------------------------------------
+\subsection{다음 단어를 맞히려면: causal mask}
+
+\begin{frame}{언어모델은 모든 위치에서 한꺼번에 맞힌다}
+\sfig[4.4cm]{t10_lm_parallel}
+\figcap{self-attention 언어모델의 학습. 모든 위치가 다음 단어를 동시에 맞힌다.}
+\vskip1mm
+\begin{itemize}
+\item 6절의 RNN 언어모델도 위치마다 다음 단어를 맞혔지만, $\vect h_1,\vect h_2,\dots$를 차례로 구했다.
+\item \w{"the cat sat on"}을 넣으면 네 위치의 출력이 한꺼번에 나오고,
+  각각 \w{cat}, \w{sat}, \w{on}, \w{the}를 맞힌다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{문제: 정답을 보고 있다}
+\begin{itemize}
+\item 앞의 $A$에서 \w{the}의 행은 \w{cat}과 \w{sat}도 보았다 ($1/3$씩).
+\item \w{the}의 자리에서 맞힐 정답은 바로 다음 단어 \w{cat}이다. \textbf{정답을 보면서 정답을 맞힌다.}
+\item 그대로 학습하면 ``바로 다음 칸의 단어를 베끼는 법''만 배워 loss가 쉽게 $0$에 가까워진다.
+\item 글을 만들 때는 다음 단어가 아직 없으므로 베낄 것이 없다. 학습한 것이 쓸모없다.
+\item RNN에는 이 문제가 없었다. $\vect h_t$는 $\vect x_1,\dots,\vect x_t$만으로 만들어진다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{해결: 미래를 가린다}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\sfig[4.8cm]{causal_mask}
+\figcap{점수 행렬의 대각선 위를 $-\infty$로 바꾼다.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+\item 위치 $i$는 자기와 그 앞 ($j\le i$)만 보게 한다.
+\item 대각선 위 ($j>i$)의 점수를 $-\infty$로 바꾼 뒤 softmax를 취한다.
+\item $e^{-\infty}=0$이므로 미래 단어의 가중치는 정확히 $0$, 남은 가중치는 다시 합이 $1$이다.
+\item 이것을 \textbf{causal mask}라 한다. 원인은 결과보다 앞선다, 곧 과거만 본다.
+\item mask는 \textbf{학습되지 않는 고정된 행렬}이다.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+
+% -------------------------------------------------
+\subsection{순서 정보: 위치 벡터}
+
+\begin{frame}{문제: 가중합은 순서를 모른다}
+\w{"the cat sat"}과 \w{"cat the sat"}에서 \w{sat}의 계산 (query는 둘 다 $(2,0)$):
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+문장 & key ($=$ value)의 행 & 점수 & 가중치 \\
+\midrule
+\w{the cat sat} & $(0,0)$, $(1,0)$, $(0,1)$ & $(0,\ 2,\ 0)$ & $(0.1065,\ 0.7870,\ 0.1065)$ \\
+\w{cat the sat} & $(1,0)$, $(0,0)$, $(0,1)$ & $(2,\ 0,\ 0)$ & $(0.7870,\ 0.1065,\ 0.1065)$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item 출력은 둘 다 $(0.7870,\ 0.1065)$로 \textbf{똑같다}.
+\item 자리를 바꾸면 $K$와 $V$의 행이 \textbf{함께} 자리를 바꿀 뿐, (key, value)의 짝은 그대로이다.
+  더하는 순서는 결과에 영향이 없다.
+\item RNN은 순서대로 읽으니 순서를 저절로 알았다. self-attention은 모른다 (3절 CBOW와 같은 이유).
+\item 그러나 \w{"dog bites man"}과 \w{"man bites dog"}은 뜻이 다르다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{해결: 위치를 벡터로 더한다}
+단어 벡터에 위치를 나타내는 벡터 $\vect p_t$를 더한다: $\vect x_t\leftarrow\vect x_t+\vect p_t$.
+\vskip1mm
+예: $\vect p_1=(0.5,0)$, $\vect p_2=(0,0.5)$, $\vect p_3=(-0.5,0)$을 더하면
+\[
+\w{"the cat sat"}:\ \begin{bmatrix}0.5&0\\1&0.5\\-0.5&1\end{bmatrix},\qquad
+\w{"cat the sat"}:\ \begin{bmatrix}1.5&0\\0&0.5\\-0.5&1\end{bmatrix}
+\]
+\w{sat}의 query는 둘 다 $(-0.5,1)W_Q=(2,0)$이지만 key가 달라진다 (\texttt{transformer\_steps.py}의 7번 셀).
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+문장 & 점수 & 가중치 & \w{sat}의 출력 \\
+\midrule
+\w{the cat sat} & $(1,\ 2,\ -1)$ & $(0.2595,\ 0.7054,\ 0.0351)$ & $(0.8176,\ 0.3878)$ \\
+\w{cat the sat} & $(3,\ 0,\ -1)$ & $(0.9362,\ 0.0466,\ 0.0171)$ & $(1.3958,\ 0.0405)$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+이제 순서가 다른 두 문장을 구별한다.
+\end{frame}
+
+\begin{frame}{위치 벡터를 정하는 방법 1: 학습한다}
+\begin{itemize}
+\item 위치 $\vect p_t$를 가중치로 두고 학습한다.
+\item 위치 $T$개에 대해 $d$차원 벡터를 하나씩 둔다. 단어의 Embedding과 같다
+  (단어 ID 대신 위치 번호로 행을 꺼낸다).
+\item \texttt{gpt\_ptb.py}의 \texttt{nn.Embedding(T, d)}가 이것이다. GPT-2, GPT-3가 이 방법을 썼다.
+\item 위치 벡터가 $T$개뿐이므로, 학습 때 정한 길이 $T$보다 긴 글은 다룰 수 없다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{방법 2: 식으로 정한다 (사인파)}
+처음 Transformer 논문은 사인과 코사인을 썼다:
+\[
+p_{t,2m}=\sin\!\Big(\frac{t}{10000^{2m/d}}\Big),\qquad p_{t,2m+1}=\cos\!\Big(\frac{t}{10000^{2m/d}}\Big)\qquad(m=0,1,\dots,\tfrac d2-1)
+\]
+\begin{itemize}
+\item $t$는 \textbf{단어의 위치}이다: $t=1,2,\dots,T$.
+  (원래 논문과 PyTorch는 $0$부터 세어 $0,\dots,T-1$로 쓴다. 표기만 다르다.)
+\item $2m$, $2m+1$은 \textbf{벡터 $\vect p_t$ 안의 성분 번호}이다.
+  $d$개 성분을 둘씩 짝지어 $m$번째 짝이 성분 $2m$, $2m+1$이다.
+  한 짝은 같은 빠르기 $\omega_m=1/10000^{2m/d}$를 쓰고, 짝수 성분은 $\sin$, 홀수 성분은 $\cos$이다.
+\end{itemize}
+\vskip1mm
+예: $d=4$이면 $\omega_0=1$, $\omega_1=1/100$이므로
+\ $\vect p_t=\big(\sin t,\ \cos t,\ \sin\tfrac{t}{100},\ \cos\tfrac{t}{100}\big)$.
+\end{frame}
+
+\begin{frame}{사인파 위치 벡터}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\pfig[5.6cm]{figures/sinusoidal_positions.png}
+\figcap{$d=64$, 위치 $t=1,\dots,60$. 행 하나가 위치 하나의 $\vect p_t$, 열이 성분.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+$d=4$에서 (\texttt{lm\_tiny.py}의 7번 셀)
+\[
+\begin{aligned}
+\vect p_1&=(0.841,\ 0.540,\ 0.010,\ 1.000)\\
+\vect p_2&=(0.909,\ -0.416,\ 0.020,\ 1.000)\\
+\vect p_3&=(0.141,\ -0.990,\ 0.030,\ 1.000)
+\end{aligned}
+\]
+\begin{itemize}
+\item 첫 짝은 위치마다 크게 변하고 (주기 $2\pi\approx6.3$), 둘째 짝은 거의 변하지 않는다 (주기 $200\pi\approx628$).
+\item 앞쪽 성분은 빠르게, 뒤쪽 성분은 느리게 변한다.
+  시계의 초침, 분침, 시침과 비슷하다.
+\item $X$처럼 \textbf{행 하나가 위치 하나}이다.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{사인파의 성질과 방법 3: RoPE}
+\textbf{두 위치의 내적은 간격 $k$로만 정해진다.}
+\[
+\vect p_t\cdot\vect p_{t+k}=\sum_m\cos(k\,\omega_m)\qquad(\sin a\sin b+\cos a\cos b=\cos(a-b))
+\]
+$d=64$에서 $k=1$이면 $t=1,11,51$ 모두 $30.917$, $k=20$이면 모두 $18.879$이다.
+그래서 어텐션의 점수 (내적)가 단어 사이의 \textbf{상대적인 거리}를 알 수 있다.
+\vskip2mm
+\begin{keybox}[방법 3. RoPE (rotary position embedding)]
+지금의 언어모델 (Llama 등)은 대부분 RoPE를 쓴다.
+위치 벡터를 더하는 대신, 위치 $t$의 query와 key를 각도 $t\theta$만큼 \textbf{회전}시킨다.
+\begin{itemize}
+\item 회전한 두 벡터의 내적은 두 각도의 차이, 곧 위치의 간격에만 관계된다.
+\item 사인파와 같은 생각을 내적에 직접 넣은 것이다.
+  학습 때보다 긴 글에도 비교적 잘 늘어난다.
+\end{itemize}
+\end{keybox}
+\end{frame}
+
+% -------------------------------------------------
+\subsection{여러 개의 머리: multi-head attention}
+
+\begin{frame}{multi-head attention}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.56\textwidth}
+\sfig[6.2cm]{t10_multihead}
+\end{column}
+\begin{column}{0.42\textwidth}
+\footnotesize
+\textbf{문제: 어텐션 하나는 관계 하나.}
+\begin{itemize}
+\item 앞의 $W_Q$는 ``동사가 명사를 찾는다''라는 관계 하나였다.
+\item 문장에는 여러 관계가 동시에 있다. 동사는 주어를, 명사는 설명하는 동사를,
+  \w{it}은 가리키는 명사를 찾는다.
+\item 한 단어의 가중치 행은 합이 $1$인 분포 하나라 여러 곳을 따로 보기 어렵다.
+\end{itemize}
+\textbf{해결: 어텐션을 여러 개 나란히.}
+\begin{itemize}
+\item $W_Q,W_K,W_V$가 다른 어텐션 (\textbf{head}) $h$개를 따로 계산한다.
+\item 출력을 옆으로 이어 붙이고 $W_O$를 곱해 섞고 $d$차원으로 돌린다.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{예: head를 하나 더 둔다}
+head 1은 앞의 어텐션 (동사가 명사를 찾는다), head 2는 명사가 동사를 찾는다
+(\texttt{transformer\_steps.py}의 4번 셀, mask 없음):
+\[
+W_Q^{(2)}=\begin{bmatrix}0&2\\0&0\end{bmatrix},\quad W_K^{(2)}=W_V^{(2)}=I,\qquad \vect xW_Q^{(2)}=(0,\ 2x_1)
+\]
+head 2에서는 \w{cat}의 query가 $(0,2)$이고 나머지 두 단어는 $\vect 0$이다.
+\[
+A^{(2)}=\begin{bmatrix}0.3333&0.3333&0.3333\\0.1065&0.1065&0.7870\\0.3333&0.3333&0.3333\end{bmatrix},\qquad
+O^{(2)}=\begin{bmatrix}0.3333&0.3333\\0.1065&0.7870\\0.3333&0.3333\end{bmatrix}
+\]
+\w{cat}은 \w{sat}을 가장 많이 본다.
+\end{frame}
+
+\begin{frame}{이어 붙이고 $W_O$를 곱한다}
+두 head의 출력 ($3\times2$ 두 개)을 옆으로 이어 붙이면 $3\times4$이다:
+\[
+\big[\,O^{(1)}\ \ O^{(2)}\,\big]=\begin{bmatrix}0.3333&0.3333&0.3333&0.3333\\0.3333&0.3333&0.1065&0.7870\\0.7870&0.1065&0.3333&0.3333\end{bmatrix}\begin{matrix}\w{the}\\\w{cat}\\\w{sat}\end{matrix}
+\]
+\begin{itemize}
+\item \w{sat}의 행은 앞 두 성분 (head 1)에 주어 \w{cat}의 정보를,
+  \w{cat}의 행은 뒤 두 성분 (head 2)에 서술어 \w{sat}의 정보를 담았다.
+  head 하나로는 두 관계를 함께 나타낼 수 없었다.
+\item $4\times2$ 행렬 $W_O$ (학습되는 가중치)를 곱해 다시 $d=2$차원으로 돌린다.
+  두 head를 더하는 $W_O=\begin{bmatrix}I\\I\end{bmatrix}$이면 출력은
+  $(0.6667,\ 0.6667)$, $(0.4398,\ 1.1203)$, $(1.1203,\ 0.4398)$이다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{실제 크기}
+\begin{itemize}
+\item 실제 모델에서는 head 하나의 차원을 $d_h=d/h$로 줄인다.
+  $h$개를 이어 붙이면 다시 $d$차원이고, 계산량은 head가 하나일 때와 비슷하다.
+\item 점수는 head의 차원 $\sqrt{d_h}$로 나눈다.
+\item 어떤 head가 어떤 관계를 맡을지는 정해 주지 않는다.
+  head마다 처음 값이 다르고, 학습하면서 서로 다른 관계를 맡게 된다.
+\end{itemize}
+\vskip2mm
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& $d$ & $h$ & $d_h$ \\
+\midrule
+처음 Transformer & $512$ & $8$ & $64$ \\
+11절의 작은 GPT & $100$ & $4$ & $25$ \\
+위의 예 (읽기 쉽게) & $2$ & $2$ & $2$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+% -------------------------------------------------
+\subsection{Transformer 블록: Feed Forward와 add \& norm}
+
+\begin{frame}{문제 1: 원래 단어의 정보가 약하다 $\to$ residual 연결}
+\begin{itemize}
+\item \w{sat}의 출력 $\vect o_{\w{sat}}=(0.7870,\ 0.1065)$은 거의 \w{cat}의 벡터였다.
+  이것만 넘기면 ``이 자리의 단어는 동사 \w{sat}이다''라는 원래 정보가 사라진다.
+\end{itemize}
+\vskip1mm
+\textbf{해결 1: 출력을 입력에 더해 넘긴다 (residual 연결).}
+\[
+\vect x_{\w{sat}}+\vect o_{\w{sat}}=(0,\ 1)+(0.7870,\ 0.1065)=(0.7870,\ 1.1065)
+\]
+\begin{itemize}
+\item ``나는 동사이다'' (둘째 성분)와 ``주어는 명사 \w{cat}이다'' (첫 성분)를 함께 담는다.
+  어텐션은 원래 벡터를 바꿔치기하지 않고 모아 온 정보를 \textbf{보탠다}.
+\item CNN 단원의 ResNet과 같다. 덧셈 노드는 gradient를 그대로 흘려보내므로
+  층을 깊게 쌓아도 아래층까지 gradient가 잘 전달된다 (LSTM 기억 셀과 같은 원리).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{정규화 (LayerNorm)}
+더한 뒤에는 벡터 하나의 성분들을 평균 $0$, 분산 $1$로 맞춘다 (정규분포의 표준화와 같다).
+\vskip1mm
+예: $(1,2,3,6)$은 평균 $3$, 분산 $3.5$이므로 (\texttt{lm\_tiny.py}의 4번 셀)
+\[
+\Big(\frac{1-3}{\sqrt{3.5}},\ \dots\Big)=(-1.069,\ -0.5345,\ 0,\ 1.6036)
+\]
+\begin{itemize}
+\item 층마다 더하기가 쌓이면 벡터의 크기가 계속 커질 수 있다.
+  정규화는 각 층의 입력 크기를 일정하게 유지해 학습을 안정시킨다.
+\item 실제로는 맞춘 뒤에 학습되는 크기와 이동을 한 번 더 적용한다.
+\end{itemize}
+\vskip2mm
+\begin{keybox}
+residual 연결과 정규화를 묶어 \textbf{add \& norm}이라 부른다.
+\end{keybox}
+\end{frame}
+
+\begin{frame}{문제 2: 어텐션은 섞기만 한다 $\to$ Feed Forward}
+\begin{itemize}
+\item 어텐션의 출력은 value들의 \textbf{가중 평균}이다. 가중치가 $0$ 이상이고 합이 $1$이므로
+  출력은 value 벡터들 ``사이''에 있다.
+  \w{sat}의 출력도 $(0,0)$, $(1,0)$, $(0,1)$이 이루는 삼각형 안의 점이다.
+\item 정보를 \textbf{모아 오는} 일은 하지만, 모아 온 것을 \textbf{새롭게 가공하는} 일은 못한다
+  (예: ``동사 + 주어가 동물''에서 ``다음에 장소가 올 것 같다''를 이끌어 내기).
+\end{itemize}
+\vskip1mm
+\textbf{해결 2: Feed Forward.} 은닉층이 하나인 신경망 (Linear $\to$ ReLU $\to$ Linear)을 붙인다.
+\begin{itemize}
+\item 지금까지 배운 2층 신경망과 같다. ReLU가 있으므로 비선형 가공을 할 수 있다.
+\item 모든 위치에 \textbf{같은 가중치로, 따로} 적용된다 (다음 장).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Feed Forward는 위치마다 따로}
+\begin{itemize}
+\item 입력은 한 번에 벡터 하나, 곧 \textbf{한 위치의 $d$차원 벡터}이다
+  (입력층 $d$, 은닉층 $4d$, 출력층 $d$. 처음 Transformer는 $512\to2048\to512$).
+  문장 전체를 이어 붙여 넣는 것이 아니다.
+\item $T\times d$ 행렬의 행 $T$개에 같은 신경망을 $T$번 따로 적용하는 것과 같고,
+  실제로는 행렬 곱 한 번으로 한꺼번에 계산한다.
+\item 위치 $t$의 출력은 위치 $t$의 벡터 하나로만 정해진다. 다른 위치를 보지 않는다.
+\item 그래도 그 벡터에는 이미 문장의 맥락이 들어 있다.
+  앞의 어텐션이 섞어 넣었기 때문이다 (\w{sat}의 벡터에는 주어 \w{cat}의 정보가 있다).
+\end{itemize}
+\vskip2mm
+\begin{keybox}[블록 안의 분업]
+맥락은 \textbf{어텐션}으로 들어오고 (위치끼리 섞기),
+\textbf{Feed Forward}는 맥락이 담긴 벡터를 위치마다 가공한다.
+\end{keybox}
+\end{frame}
+
+\begin{frame}{Transformer 블록 하나}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.55\textwidth}
+\sfig[7.0cm]{t10_block}
+\end{column}
+\begin{column}{0.43\textwidth}
+\small
+$X$는 $T\times d$:
+\[
+\begin{aligned}
+Y&=\mathrm{LayerNorm}\big(X+\mathrm{MultiHead}(X)\big)\\
+Z&=\mathrm{LayerNorm}\big(Y+\mathrm{FeedForward}(Y)\big)
+\end{aligned}
+\]
+\begin{itemize}
+\item 아래에서 위로 읽는다. 회색 화살표가 residual 연결이다.
+\item 아래 절반: 어텐션으로 위치끼리 섞는다.
+\item 위 절반: Feed Forward로 위치마다 따로 가공한다.
+\item 출력 $Z$는 다음 블록의 입력 $X$가 된다.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{블록 쌓기}
+출력 $Z$도 $T\times d$이므로, $Z$를 다시 $X$로 보고 같은 모양의 블록에 넣을 수 있다.
+\[
+X_0=X,\qquad X_k=\mathrm{Block}_k\big(X_{k-1}\big)\quad(k=1,\dots,N)
+\]
+\begin{itemize}
+\item $X_0$은 단어 벡터에 위치 벡터를 더한 처음의 $X$이다. 위치 벡터는 이때 한 번만 더한다.
+\item 블록마다 구조는 같지만 가중치 ($W_Q,W_K,W_V,W_O$, Feed Forward, LayerNorm)는 \textbf{따로} 가진다.
+  같은 계산을 되풀이하는 RNN과 달리, CNN에서 층을 쌓는 것과 같다.
+\item 마지막 블록의 출력 $X_N$이 각 단어의 최종 벡터이다.
+\item 첫 블록에서 \w{sat}의 벡터에 \w{cat}의 정보가 들어가면, 둘째 블록에서는 그 벡터를
+  다른 단어가 다시 본다. 층이 깊어질수록 더 넓고 복잡한 문맥이 섞인다.
+\end{itemize}
+\end{frame}
+
+% -------------------------------------------------
+\subsection{Transformer로 번역하기}
+
+\begin{frame}{Transformer의 구성}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.6\textwidth}
+\sfig[6.8cm]{transformer}
+\end{column}
+\begin{column}{0.38\textwidth}
+\small
+\begin{itemize}
+\item Encoder와 Decoder는 블록을 각각 $N$번 쌓은 것이다. 처음 Transformer는 $N=6$.
+\item \textbf{Encoder}: 원문 \w{I am a cat}에 위치 벡터를 더하고 블록을 $N$번 거친다.
+  mask는 없다. 각 단어가 원문 전체를 본다.
+\item 출력 $H$는 $T'\times d$ ($T'$: 원문 단어 수). 9절의 $\vect{hs}$와 같은 역할이다.
+\item 빨간 화살표: $H$가 Decoder의 cross-attention에서 key와 value를 만드는 데 쓰인다.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Decoder: 번역문을 쓴다}
+블록 하나에 부분이 세 개이고, 각 부분 뒤에 add \& norm이 있다.
+\begin{enumerate}
+\item \textbf{masked self-attention}: 번역문의 앞 단어들끼리 본다.
+  다음 번역 단어를 맞히므로 causal mask를 쓴다.
+\item \textbf{cross-attention} (Encoder를 보는 어텐션):
+  query는 Decoder의 벡터에서, key와 value는 Encoder의 출력 $H$에서 만든다 (다음 장).
+\item \textbf{Feed Forward}: 10.7절과 같다.
+  앞의 두 어텐션이 모아 온 정보 (번역문의 앞 단어들과 원문)를 위치마다 가공한다.
+\end{enumerate}
+\vskip2mm
+마지막 블록의 출력에 Linear와 softmax를 취해 위치마다 다음 번역 단어의 확률을 낸다.
+\end{frame}
+
+\begin{frame}{cross-attention}
+번역문 단어 수를 $T$, masked self-attention과 add \& norm을 거친 Decoder의 벡터를 $Y$ ($T\times d$)라 하면
+\[
+\underbrace{Q=Y W_Q}_{T\times d},\quad \underbrace{K=H W_K}_{T'\times d},\quad \underbrace{V=H W_V}_{T'\times d},\quad
+\underbrace{A=\softmax\big(QK\T/\sqrt d\big)}_{T\times T'},\quad \underbrace{O=AV}_{T\times d}
+\]
+\begin{itemize}
+\item query는 Decoder 자신의 $Y$에서: 지금 만드는 번역 단어가 ``무엇을 찾는가''.
+\item key와 value는 $H$에 곱해서: 원문이 ``찾아볼 대상과 가져올 내용''을 준다.
+  Encoder가 key와 value를 따로 넘기는 것이 아니라 \textbf{$H$ 하나}를 넘긴다.
+\item $W_Q,W_K,W_V$는 Decoder의 cross-attention 층의 가중치이다.
+  같은 $H$가 모든 Decoder 블록에 들어가고, 블록마다 자기 $W_Q,W_K,W_V$를 쓴다.
+\item $T'\ne T$여도 되므로 원문과 번역문의 길이가 달라도 된다.
+  $A$의 행은 만드는 단어, 열은 원문의 단어 (\w{chat}의 행은 \w{cat}의 열에 큰 가중치).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{학습과 번역}
+\textbf{학습.} 원문 \w{I am a cat}과 번역문 \w{Je suis un chat}이 한 쌍이다.
+\begin{itemize}
+\item Decoder에 \w{<eos> Je suis un}을 넣고, 네 위치가 각각 \w{Je}, \w{suis}, \w{un}, \w{chat}을 맞힌다.
+  네 위치의 cross-entropy의 평균이 loss이다.
+\item 네 위치가 동시에 계산되고, causal mask 덕분에 자기가 맞힐 정답을 보지 못한다.
+\item Encoder와 Decoder는 \textbf{하나의 신경망으로 함께 학습}한다. loss는 Decoder의 출력에서만 나오고,
+  gradient가 cross-attention을 거쳐 $H$와 Encoder까지 전달된다 (9절의 seq2seq와 같다).
+\end{itemize}
+\vskip1mm
+\textbf{번역 (생성).} 정답이 없으므로 8절의 문장 생성처럼 한 단어씩 만든다.
+\begin{itemize}
+\item \w{<eos>} $\to$ \w{Je}, \ \w{<eos> Je} $\to$ \w{suis}, \ \w{<eos> Je suis} $\to$ \w{un}, \dots
+\item Encoder는 처음에 한 번만 계산해 두면 된다.
+\end{itemize}
+\vskip1mm
+\begin{keybox}
+RNN이 없으므로 학습할 때 모든 위치를 동시에 계산한다. 큰 GPU에서 훨씬 많은 데이터로 학습할 수 있고,
+번역 품질도 RNN 기반의 GNMT보다 좋았다.
+\end{keybox}
+\end{frame}
+
+% =================================================
+\section{GPT: Transformer로 만든 언어모델}
+% =================================================
+
+\begin{frame}{번역 모델에서 언어모델로}
+10절의 Transformer (2017)는 \textbf{번역 모델}이었다.
+원문을 읽는 Encoder와 번역문을 쓰는 Decoder가 한 쌍이다.
+이듬해 (2018) 두 부분을 따로 떼어 쓰는 모델이 나왔다.
+\vskip2mm
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{keybox}[GPT (OpenAI)]
+Decoder만 떼어 다음 단어 맞히기, 곧 5--7절의 언어모델로 썼다. 이 절의 주제이다.
+\end{keybox}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{remarkbox}[BERT (Google)]
+Encoder만 떼어 문장 속의 가린 단어 맞히기에 썼다 (11.8절).
+\end{remarkbox}
+\end{column}
+\end{columns}
+\vskip3mm
+지금의 대형 언어모델 (ChatGPT, Llama 등)은 거의 모두 GPT 쪽, 곧 \textbf{Decoder만 쓰는 구조}이다.
+\end{frame}
+
+\begin{frame}{왜 다음 단어 맞히기인가}
+번역보다 다음 단어 맞히기 쪽이 더 크게 발전한 데에는 두 가지 이유가 있다.
+\vskip1mm
+\begin{itemize}
+\item \textbf{데이터.} 번역을 학습하려면 (원문, 번역문) 쌍이 필요하고, 사람이 만든 쌍은 양이 한정된다.
+  다음 단어 맞히기는 아무 글이나 있으면 된다. 글 자체가 입력이자 정답이기 때문이다.
+  그래서 인터넷의 글로 모델과 데이터를 함께 키울 수 있다.
+\item \textbf{과제.} 번역도 다음 단어 맞히기로 쓸 수 있다.
+  \w{English: I am a cat French:} 뒤에 \w{Je}, \w{suis}, \dots를 이어 쓰면 된다.
+  원문은 Encoder 대신 앞쪽의 글로 들어가고, masked self-attention이 cross-attention의 역할까지 한다.
+\end{itemize}
+\vskip2mm
+\begin{keybox}
+다음 단어를 충분히 잘 맞히는 모델은 번역, 요약, 질의응답을 모두 \textbf{글 이어 쓰기}로 한다.
+\end{keybox}
+\end{frame}
+
+\subsection{Decoder 블록만 쌓는다}
+
+\begin{frame}{Decoder 블록만 쌓는다}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.55\textwidth}
+\sfig[6.6cm]{gpt}
+\end{column}
+\begin{column}{0.43\textwidth}
+\small
+\begin{itemize}
+\item 언어모델에는 원문이 따로 없으므로 Encoder가 필요 없다.
+\item Decoder 블록에서 cross-attention을 빼면
+  \begin{center}masked self-attention $\to$ add \& norm\\ $\to$ Feed Forward $\to$ add \& norm\end{center}
+  이 남는다. 이 블록만 $N$번 쌓은 것이 \textbf{GPT} (generative pre-trained transformer)이다.
+\item 마지막 Linear 층이 \textbf{모든 위치에서} 다음 단어의 점수를 낸다.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{입력과 정답: RNN 언어모델과 같다}
+글 \w{the company said it expects}에서 정답은 입력을 한 칸 민 단어 열이다.
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+위치 & $1$ & $2$ & $3$ & $4$ \\
+\midrule
+입력 & \w{the} & \w{company} & \w{said} & \w{it} \\
+정답 & \w{company} & \w{said} & \w{it} & \w{expects} \\
+\bottomrule
+\end{tabular}
+\end{center}
+loss도 같은 cross-entropy이다. 다른 것은 가운데, 곧 \textbf{앞의 단어들을 보는 방법}이다.
+\begin{center}
+\small
+\begin{tabular}{@{}p{26mm}p{52mm}p{52mm}@{}}
+\toprule
+& RNN, LSTM 언어모델 & GPT \\
+\midrule
+앞의 단어를 보는 방법 & 은닉 상태 하나에 요약해 둔다 & 어텐션으로 앞의 단어 벡터를 직접 본다 \\
+계산 & 한 단어씩 순서대로 & 모든 위치를 동시에 \\
+순서 정보 & 읽는 순서 & 위치 벡터 \\
+볼 수 있는 범위 & 제한이 없지만 먼 단어는 흐려진다 & 정해진 길이 $T$까지 (\textbf{context length}) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\subsection{입력에서 loss까지: GPT의 학습}
+
+\begin{frame}{GPT의 전체 구조: 입력 단어에서 loss까지}
+\sfig[7.1cm]{t11_full}
+\end{frame}
+
+\begin{frame}{순전파}
+글 \w{the cat sat on the}에서 앞 네 단어가 입력, 한 칸 민 네 단어가 정답이다. 그림의 아래에서 위로:
+\begin{enumerate}
+\item \textbf{입력}: 단어 ID를 Embedding으로 벡터로 바꾸고 위치 벡터를 더한다:
+  $\vect x_t=E[w_t]+\vect p_t$. 이 GPT의 위치 벡터는 \textbf{학습되는} 벡터 (10.5절의 방법 1)이다.
+\item \textbf{masked multi-head self-attention}: 점수에 causal mask를 씌우고 softmax, $V$를 가중합.
+\item \textbf{add \& norm}: 입력 $X$에 더하고 LayerNorm.
+\item \textbf{Feed Forward, add \& norm}: 여기까지가 블록 하나. $N$번 되풀이한다.
+\item \textbf{출력층}: 위치 $i$의 마지막 벡터 $\vect z_i$에 Linear ($d\to V$)를 적용해 어휘 $V$개의 점수를 낸다.
+\item \textbf{softmax}: 위치마다 점수를 확률 $\vect y_i$로 바꾼다. ``위치 $i$ 다음 단어''의 분포이다.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{loss는 여기서 생긴다}
+위치 $i$의 정답 단어를 $t_i$라 하면 위치마다 cross-entropy $L_i=-\log y_i[t_i]$가 생기고, 평균이 loss이다:
+\[
+L=\frac1{BT}\sum_{\text{조각}}\sum_{i=1}^{T}\big(-\log y_i[t_i]\big)
+\]
+\begin{itemize}
+\item 위치 $3$ (\w{sat})의 loss는 $-\log P(\w{on}\mid\w{the cat sat})$이다.
+\item $B$는 미니배치 안의 글 조각 수이다. \texttt{gpt\_ptb.py}에서는 조각 $B=20$개, 길이 $T=64$이므로
+  $20\times64=1{,}280$개 위치의 평균이다.
+\item 6절 RNN 언어모델의 loss와 똑같다. 다른 점은 $T$개의 예측이 \textbf{동시에} 계산된다는 것이다.
+\item causal mask 덕분에 위치 $i$는 정답 $t_i$를 보지 못한다. $T$개 위치가 모두 정직한 학습 예가 된다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{역전파 (1)}
+loss에서 출발해 그림의 위에서 아래로 간다. PyTorch에서는 \texttt{loss.backward()} 한 줄이다.
+\begin{enumerate}
+\item \textbf{softmax와 cross-entropy}: 위치 $i$의 점수에 대한 gradient는 $(\vect y_i-\vect t_i)/BT$
+  ($\vect t_i$는 정답의 one-hot). 다중 분류의 Softmax-with-Loss와 같다.
+\item \textbf{출력층, Feed Forward, LayerNorm}: 지금까지 배운 Affine, ReLU의 역전파이다.
+  residual의 덧셈 노드는 gradient를 그대로 나누어 주므로 아래층까지 잘 전달된다.
+\item \textbf{어텐션}: 여기가 RNN과 다른 곳이다 (다음 장).
+\item \textbf{Embedding}: 단어 벡터와 위치 벡터가 gradient를 받는다. 쓰인 행만 갱신된다.
+\item \textbf{더하기}: $W_Q$ 같은 가중치는 모든 위치, 모든 조각에서 쓰이므로 gradient를 모두 더한다.
+  RNN에서 시각마다 같은 $W$의 gradient를 더한 것과 같다.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{역전파 (2): 어텐션}
+$\vect o_i=\sum_ja_{ij}\vect v_j$에 도착한 gradient를 $\vect g_i=\partial L/\partial\vect o_i$라 하면 세 갈래로 간다.
+\begin{itemize}
+\item \textbf{value로}: $\dfrac{\partial L}{\partial\vect v_j}=\sum_i a_{ij}\,\vect g_i$.
+  단어 $j$의 value는 자기를 본 모든 위치 ($i\ge j$)의 loss에서 gradient를 받는다.
+\item \textbf{점수로}:
+  $\dfrac{\partial L}{\partial s_{ij}}=a_{ij}\big(\vect g_i\cdot\vect v_j-\vect g_i\cdot\vect o_i\big)$.
+  단어 $j$의 value가 loss를 줄이는 방향 ($-\vect g_i$)을 평균 ($\vect o_i$)보다 더 많이 가리키면
+  점수 $s_{ij}$가 올라간다. 곧 \textbf{도움이 되는 단어를 더 보게} 된다.
+\item \textbf{query와 key로}: $\dfrac{\partial L}{\partial\vect q_i}=\sum_j\dfrac{\partial L}{\partial s_{ij}}\vect k_j$,\
+  $\dfrac{\partial L}{\partial\vect k_j}=\sum_i\dfrac{\partial L}{\partial s_{ij}}\vect q_i$ $\to$ $W_Q,W_K$로.
+  ``동사는 주어를 찾는다'' 같은 규칙은 이렇게 gradient로 만들어진다.
+\end{itemize}
+\vskip1mm
+causal mask로 가중치가 $0$인 곳 ($j>i$)은 gradient도 $0$이다. 위치 $i$의 loss는 미래 단어의 벡터를 고치지 않는다.
+\end{frame}
+
+\subsection{PyTorch로 구현하기}
+
+\begin{frame}[fragile]{PyTorch: self-attention 계층 (1) 준비}
+\texttt{gpt\_ptb.py}의 2번 셀. 크기: $B=20$, $T=64$, $d=100$, head $h=4$, 어휘 $V=10{,}000$.
+\begin{lstlisting}
+class SelfAttention(nn.Module):
+    def __init__(self, d, n_head):
+        super().__init__()
+        self.n_head = n_head
+        self.W_Q, self.W_K, self.W_V = nn.Linear(d, d), nn.Linear(d, d), nn.Linear(d, d)
+        self.W_O = nn.Linear(d, d)               # applied after the heads are joined
+        future = torch.triu(torch.ones(T, T, dtype=torch.bool), diagonal=1)
+        self.register_buffer("future", future)   # future[i, j] is True where j > i
+\end{lstlisting}
+\begin{itemize}
+\item \texttt{nn.Linear(d, d)}는 $\vect xW+\vect b$이다. 10절의 $XW_Q$에 bias가 붙은 것이다.
+\item \texttt{register\_buffer}: \textbf{학습하지 않는} 텐서를 모델에 등록한다.
+  \texttt{nn.Parameter}와 달리 optimizer가 바꾸지 않고, 그냥 \texttt{self.future = future}와 달리
+  \texttt{model.to(device)}로 모델과 함께 GPU로 옮겨진다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{\texttt{future}: causal mask}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.36\textwidth}
+$T=4$이면
+\[
+\texttt{future}=\begin{bmatrix}\text{F}&\text{T}&\text{T}&\text{T}\\\text{F}&\text{F}&\text{T}&\text{T}\\\text{F}&\text{F}&\text{F}&\text{T}\\\text{F}&\text{F}&\text{F}&\text{F}\end{bmatrix}
+\]
+\end{column}
+\begin{column}{0.62\textwidth}
+\small
+\begin{itemize}
+\item \texttt{future[i, j]}는 $j>i$, 곧 key의 위치가 query의 위치보다 \textbf{뒤}일 때 \texttt{True}이다.
+  위치 $i$에서 보면 미래이고, 그 안에 맞힐 정답 (위치 $i+1$)이 있다. 그래서 이름이 \texttt{future}.
+\item \texttt{masked\_fill}이 \texttt{True}인 곳의 점수를 $-\infty$로 바꾼다.
+\item \texttt{torch.triu(M, diagonal=k)}는 $j-i\ge k$인 칸만 남긴다.
+  \texttt{diagonal=1}이라 대각선 (자기 자신을 보는 칸)은 가리지 않는다.
+  \texttt{diagonal=0}이면 첫 행이 모두 $-\infty$가 되어 softmax를 계산할 수 없다.
+\item mask는 \texttt{\_\_init\_\_}에서 한 번 만들고, \texttt{forward}에서 \texttt{[:T, :T]}로 잘라 쓴다.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{PyTorch: self-attention 계층 (2) 계산}
+\begin{lstlisting}
+    def forward(self, x):                        # x: (B, T, d)
+        B, T, d = x.shape
+        # split every vector into n_head parts: (B, T, d) -> (B, heads, T, d/heads)
+        split = lambda z: z.view(B, T, self.n_head, -1).transpose(1, 2)
+        q, k, v = split(self.W_Q(x)), split(self.W_K(x)), split(self.W_V(x))
+        S = q @ k.transpose(-2, -1) / math.sqrt(q.size(-1))      # scores q_i . k_j
+        S = S.masked_fill(self.future[:T, :T], float("-inf"))    # causal mask
+        A = torch.softmax(S, dim=-1)             # (B, heads, T, T), each row sums to 1
+        O = (A @ v).transpose(1, 2).reshape(B, T, d)             # heads joined again
+        return self.W_O(O)
+\end{lstlisting}
+\begin{itemize}
+\item \texttt{q, k, v}부터 \texttt{O}까지가 $O=\softmax(QK\T/\sqrt{d_h})\,V$이다.
+\item \texttt{split}이 multi-head를 만든다. $100$차원을 $25$차원 네 조각으로 나누어 head마다 하나씩 준다.
+  $W_Q$ ($100\times100$)의 열을 $25$개씩 나눈 것이 head마다의 $W_Q^{(m)}$ ($100\times25$)인 셈이다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{\texttt{forward}의 shape 따라가기}
+\sfig[1.9cm]{t11_split}
+\vskip1mm
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+코드 & shape & 뜻 \\
+\midrule
+\texttt{x} & $(20,\ 64,\ 100)$ & 조각 $20$개, 위치 $64$개, $100$차원 벡터 \\
+\texttt{self.W\_Q(x)} & $(20,\ 64,\ 100)$ & 모든 위치의 query \\
+\texttt{.view(B, T, 4, -1)} & $(20,\ 64,\ 4,\ 25)$ & 벡터를 $25$차원 네 조각으로 \\
+\texttt{.transpose(1, 2)} & $(20,\ 4,\ 64,\ 25)$ & head를 앞으로: head마다 $64\times25$ 행렬 $Q$ \\
+\texttt{S = q @ k.transpose(-2,-1)} & $(20,\ 4,\ 64,\ 64)$ & head마다 점수 $QK\T$, $\sqrt{25}$로 나눈다 \\
+\texttt{A = softmax(S, dim=-1)} & $(20,\ 4,\ 64,\ 64)$ & 행마다 softmax \\
+\texttt{A @ v} & $(20,\ 4,\ 64,\ 25)$ & head마다 출력 $AV$ \\
+\texttt{.transpose(1,2).reshape(B,T,d)} & $(20,\ 64,\ 100)$ & 네 head의 출력을 이어 붙인다 \\
+\texttt{self.W\_O(O)} & $(20,\ 64,\ 100)$ & $W_O$를 곱한다 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\small \texttt{@}는 마지막 두 차원으로 행렬 곱을 하고, 앞의 $(20,4)$에 대해 $80$번을 한꺼번에 한다.
+\end{frame}
+
+\begin{frame}[fragile]{PyTorch: 블록}
+\begin{lstlisting}
+class Block(nn.Module):
+    def __init__(self, d, n_head):
+        super().__init__()
+        self.attn = SelfAttention(d, n_head)
+        self.ff = nn.Sequential(nn.Linear(d, 4 * d), nn.ReLU(), nn.Linear(4 * d, d))
+        self.norm1, self.norm2 = nn.LayerNorm(d), nn.LayerNorm(d)
+
+    def forward(self, x):
+        x = self.norm1(x + self.attn(x))         # masked self-attention, add & norm
+        x = self.norm2(x + self.ff(x))           # feed forward, add & norm
+        return x
+\end{lstlisting}
+\begin{itemize}
+\item \texttt{forward}의 두 줄이 $Y=\mathrm{LayerNorm}(X+\mathrm{MultiHead}(X))$,
+  $Z=\mathrm{LayerNorm}(Y+\mathrm{FeedForward}(Y))$이다.
+\item Feed Forward는 $100\to400\to100$이다. \texttt{nn.Linear}는 마지막 차원에만 작용하므로
+  $64$개 위치에 같은 가중치로 따로 적용된다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{PyTorch: GPT 모델}
+\begin{lstlisting}
+class GPT(nn.Module):
+    def __init__(self, V, d=100, n_head=4, n_layer=2):
+        super().__init__()
+        self.tok = nn.Embedding(V, d)            # word ID  -> vector
+        self.pos = nn.Embedding(T, d)            # position -> vector
+        self.blocks = nn.Sequential(*[Block(d, n_head) for _ in range(n_layer)])
+        self.out = nn.Linear(d, V)
+
+    def forward(self, x):                        # x: (B, T) word IDs
+        h = self.tok(x) + self.pos(torch.arange(x.size(1), device=x.device))  # (B, T, d)
+        return self.out(self.blocks(h))          # (B, T, V): scores of the next word
+\end{lstlisting}
+\begin{itemize}
+\item 단어 ID $(20,64)$ $\to$ 단어 벡터 + 위치 벡터 $(20,64,100)$ $\to$ 블록 두 개 $(20,64,100)$
+  $\to$ 점수 $(20,64,10{,}000)$.
+\item \texttt{self.pos}의 행이 위치 벡터 $\vect p_t$이다. PyTorch는 $0$부터 세므로 위치 $t$는 행 $t-1$.
+\item 출력의 shape $(B,T,V)$는 RNN 언어모델과 같다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{가중치 수}
+\texttt{nn.Linear(a, b)}는 $ab+b$개, \texttt{nn.LayerNorm(d)}는 $2d$개 (크기와 이동)이다.
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+부분 & 계산 & 가중치 수 \\
+\midrule
+단어 Embedding & $10{,}000\times100$ & $1{,}000{,}000$ \\
+위치 Embedding & $64\times100$ & $6{,}400$ \\
+\quad 어텐션: $W_Q,W_K,W_V,W_O$ & $4\times(100\times100+100)$ & $40{,}400$ \\
+\quad Feed Forward & $(100\times400+400)+(400\times100+100)$ & $80{,}500$ \\
+\quad LayerNorm 두 개 & $2\times(2\times100)$ & $400$ \\
+블록 하나 & & $121{,}300$ \\
+블록 $2$개 & $2\times121{,}300$ & $242{,}600$ \\
+출력층 & $100\times10{,}000+10{,}000$ & $1{,}010{,}000$ \\
+\midrule
+합계 & & $2{,}259{,}000$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+가중치의 대부분은 단어 Embedding과 출력층에 있다.
+7절의 LSTM 언어모델 ($2{,}090{,}800$개)도 LSTM 계층은 $80{,}800$개뿐이다.
+\end{frame}
+
+\begin{frame}{지금의 언어모델은 블록을 조금 다르게 만든다}
+\texttt{gpt\_ptb.py}의 블록은 처음 Transformer의 모양 (더한 뒤 정규화, post-norm)이다.
+뼈대 (어텐션, Feed Forward, residual 연결, 정규화)는 같고, 몇 군데를 바꾸었다.
+\vskip1mm
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}p{24mm}p{36mm}p{75mm}@{}}
+\toprule
+바뀐 곳 & 지금의 언어모델 & 효과 \\
+\midrule
+정규화의 위치 & pre-norm (정규화한 뒤 더한다)
+  & residual의 길에 정규화가 끼지 않아 gradient가 깊은 층까지 그대로 전달된다 (GPT-2부터) \\
+정규화 & RMSNorm & 평균을 빼지 않고 크기만 맞춘다. 계산이 가볍다 \\
+활성화 함수 & GELU, SwiGLU & SwiGLU는 게이트를 곱하는 형태 (LSTM의 게이트와 비슷한 생각) \\
+위치 정보 & RoPE & 학습 때보다 긴 글에도 비교적 잘 늘어난다 \\
+key와 value & grouped-query attention
+  & 여러 query head가 key, value head 하나를 함께 쓴다. KV cache의 메모리가 준다 \\
+Feed Forward & mixture of experts (MoE)
+  & 여러 개 가운데 토큰마다 몇 개만 골라 쓴다. 가중치는 많아도 토큰 하나의 계산은 적다 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\subsection{PTB로 학습하기: RNN, LSTM과 비교}
+
+\begin{frame}[fragile]{PTB로 학습하기}
+7절과 같은 PTB, 같은 설정 (벡터 $100$차원, Adam, 학습률 $10^{-3}$, gradient clipping, $10$ epoch).
+블록 $2$개, head $4$개, $T=64$ (\texttt{gpt\_ptb.py}의 4번 셀). 미니배치를 만드는 방법만 다르다.
+\vskip1mm
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{remarkbox}[RNN, LSTM]
+은닉 상태를 이어 가야 하므로 말뭉치를 \textbf{순서대로} 읽는다.
+\end{remarkbox}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{keybox}[GPT]
+이어 갈 상태가 없으므로 \textbf{아무 곳에서나} 길이 $T+1=65$의 조각 $20$개를 뽑는다.
+앞 $64$단어가 입력, 한 칸 민 $64$단어가 정답.
+\end{keybox}
+\end{column}
+\end{columns}
+\begin{lstlisting}
+x, y = get_batch()                                                 # (20, 64), (20, 64)
+loss = F.cross_entropy(model(x).reshape(-1, V), y.reshape(-1))     # all B*T positions at once
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{결과: 퍼플렉서티}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\pfig[4.2cm]{figures/gpt_ppl.png}
+\figcap{epoch마다 잰 검증 퍼플렉서티.}
+\end{column}
+\begin{column}{0.49\textwidth}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+모델 & 가중치 수 & 검증 & 테스트 \\
+\midrule
+RNN & $2{,}030{,}200$ & $172.8$ & $161.9$ \\
+LSTM & $2{,}090{,}800$ & $156.1$ & $144.3$ \\
+GPT & $2{,}259{,}000$ & $151.3$ & $139.7$ \\
+\bottomrule
+\end{tabular}
+\vskip1mm
+{\footnotesize $10$ epoch 후의 퍼플렉서티\par}
+\end{column}
+\end{columns}
+\vskip2mm
+\begin{itemize}
+\item GPT가 가장 낮다. 다만 LSTM과의 차이는 작고, 가중치는 GPT가 조금 더 많다.
+\item GPT는 각 단어를 앞의 $33$--$64$단어만 보고 맞혔다 (3번 셀). 그런데도 더 낮다.
+\item 이 크기에서는 학습이 LSTM보다 빠르지 않다. 동시 계산의 이점은 클 때 나타난다.
+\end{itemize}
+\end{frame}
+
+\subsection{글 이어 쓰기와 KV cache}
+
+\begin{frame}{글 이어 쓰기}
+생성 방법은 8절과 같다 (\texttt{gpt\_ptb.py}의 5번 셀).
+\begin{enumerate}\small
+\item 지금까지의 글 (최대 $T$단어)을 넣는다.
+\item \textbf{마지막 위치}의 점수에 temperature $\tau$를 적용한 softmax로 다음 단어를 뽑는다.
+\item 뽑은 단어를 뒤에 붙이고 1로 돌아간다.
+\end{enumerate}
+\begin{remarkbox}[GPT가 이어 쓴 글 (밑줄이 prompt)]
+\ttfamily\footnotesize\raggedright
+\textsf{$\tau=0.5$:} \underline{the company said it} expects to report the full fiscal N revenue
+of \$ N million to \$ N million from \$ N million / the company said its\\[0.2em]
+\textsf{$\tau=1.0$:} \underline{the company said it} expects to drop the full fiscal federal
+conduct a merger of c\$ N million while will rise N N to N N including N million\\[0.2em]
+\textsf{$\tau=1.5$:} \underline{the company said it} expects more accrued higher somewhere /
+federal conduct a merger warning bullets to ownership of drugs however fannie losses widened
+from free tuesday found our
+\end{remarkbox}
+\small RNN은 새 단어 하나만 넣으면 되었지만, GPT는 상태가 없으므로 매번 글 전체를 다시 넣는다.
+\end{frame}
+
+\begin{frame}{KV cache}
+causal mask 때문에 앞 위치의 출력은 뒤에 붙는 단어의 영향을 받지 않는다.
+새 단어에게 필요한 것은 \textbf{앞 위치들의 key와 value}뿐이다.
+블록마다 이것을 저장해 두고 (KV cache), 새 단어 하나의 $\vect q,\vect k,\vect v$만 계산한다.
+\vskip1mm
+\w{"the cat sat"}을 한 단어씩 만들면 (\texttt{transformer\_steps.py}의 5번 셀):
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}cllllll@{}}
+\toprule
+단계 & 새 단어 & 새 $\vect q$ & 새 $\vect k=\vect v$ & cache의 key & 가중치 & 출력 \\
+\midrule
+$1$ & \w{the} & $(0,0)$ & $(0,0)$ & $(0,0)$ & $(1)$ & $(0,\ 0)$ \\
+$2$ & \w{cat} & $(0,0)$ & $(1,0)$ & $(0,0),(1,0)$ & $(0.5,\ 0.5)$ & $(0.5,\ 0)$ \\
+$3$ & \w{sat} & $(2,0)$ & $(0,1)$ & $(0,0),(1,0),(0,1)$ & $(0.1065,\ 0.7870,\ 0.1065)$ & $(0.7870,\ 0.1065)$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+각 단계의 출력이 causal mask로 한꺼번에 구한 $O$의 행과 같다.
+\end{frame}
+
+\begin{frame}{KV cache: 계산과 메모리}
+\begin{center}
+\begin{tabular}{@{}rrr@{}}
+\toprule
+$n$번째 단어를 만들 때 & cache 없이 (앞 위치를 모두 다시) & KV cache \\
+\midrule
+$n=3$ & $1+2+3=6$ & $3$ \\
+$n=64$ & $2{,}080$ & $64$ \\
+$n=1{,}000$ & $500{,}500$ & $1{,}000$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item head 하나의 점수 $\vect q_i\cdot\vect k_j$의 개수. cache 없이는 약 $n^2/2$번, cache를 쓰면 $n$번이다.
+\item 대신 저장할 메모리가 글의 길이에 비례해 늘어난다. 긴 대화에서 언어모델이 메모리를 많이 쓰는 이유이다.
+\end{itemize}
+\begin{keybox}
+KV cache는 RNN의 은닉 상태와 같은 역할을 한다.
+RNN은 크기가 고정된 벡터 하나에 요약하고, GPT는 앞 위치의 key와 value를 모두 남겨 둔다
+(9절에서 고정 길이 벡터를 $\vect{hs}$ 전체로 바꾼 것과 같은 생각).
+\end{keybox}
+\end{frame}
+
+\subsection{word2vec에서 Transformer로: 고정된 표현과 문맥 표현}
+
+\begin{frame}{고정된 표현과 문맥 표현}
+둘 다 단어를 밀집 벡터로 나타낸다. 차이는 \textbf{그 벡터가 문맥에 따라 달라지는가}이다.
+\vskip1mm
+\sfig[3.6cm]{static_vs_context}
+\figcap{word2vec은 문장과 상관없이 같은 벡터를, Transformer는 문맥에 따라 다른 벡터를 준다.}
+\begin{itemize}
+\item \textbf{word2vec}: 단어마다 벡터 하나. 강둑의 \w{bank}와 은행의 \w{bank}가 같은 벡터이다.
+\item \textbf{Transformer}: 문장 속 위치마다 벡터 하나. 층을 지날 때마다 \w{river} 또는 \w{account}의
+  정보가 더해진다. \w{sat}의 $(0,1)$이 $(0.7870,\ 0.1065)$가 된 것과 같다 (\textbf{문맥 표현}).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{word2vec과 Transformer}
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+& word2vec & Transformer (GPT 등) \\
+\midrule
+벡터의 수 & 단어마다 하나, 고정 & 문장 속 위치마다 하나, 문맥에 따라 다름 \\
+보는 맥락 & 좌우 몇 단어 (평균) & 문장 전체 (attention) \\
+학습 & 맥락으로 가운데 단어 맞히기 & 앞의 글로 다음 토큰 맞히기 \\
+벡터의 역할 & 그 자체가 결과물 & 다음 토큰을 맞히기 위한 중간 표현 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{keybox}[공통점]
+둘 다 \textbf{글에서 단어를 맞히는 예측을 학습하다 보니} 단어의 의미가 벡터에 담긴다 (1절의 분포 가설).
+GPT는 word2vec의 생각을 맥락은 훨씬 길게, 모델은 훨씬 크게 키운 것이라고 볼 수 있다.
+\end{keybox}
+\small ``글을 벡터로 바꾸어 비슷한 것을 찾는다''는 쓰임도 남아 있다. 검색, 추천, RAG에서는
+문서 전체를 벡터 하나로 바꾸는 \textbf{임베딩 모델}을 쓰고, 코사인 유사도로 비슷한 문서를 찾는다.
+\end{frame}
+
+\subsection{토큰: 단어보다 작은 조각}
+
+\begin{frame}{단어를 단위로 쓰면 불편한 점}
+\begin{itemize}
+\item 어휘를 미리 정해야 한다. PTB는 흔한 단어 $10{,}000$개만 남기고 나머지를 \w{<unk>}로 바꾸었다.
+  어휘에 없는 단어는 읽지도 쓰지도 못한다.
+\item \w{walk}, \w{walks}, \w{walked}, \w{walking}이 서로 관계없는 네 단어가 된다.
+\end{itemize}
+글자를 단위로 쓰면 모르는 단어는 없어지지만, 글이 길어지고 글자 하나에는 뜻이 거의 없다.
+\vskip2mm
+\begin{keybox}[토큰]
+지금의 언어모델은 그 중간인 \textbf{단어 조각}을 단위로 쓴다. 이 단위가 \textbf{토큰}이다.
+흔한 단어는 통째로 토큰 하나, 드문 단어는 몇 개의 조각이다.
+\end{keybox}
+\vskip1mm
+대표적인 방법 \textbf{BPE} (byte pair encoding):
+\begin{enumerate}
+\item 모든 단어를 글자로 쪼개고, 단어 끝에 끝 표시 (\w{\_})를 붙인다.
+\item 가장 자주 이웃해 나오는 토큰 두 개를 새 토큰 하나로 합친다. 정해 둔 횟수만큼 반복한다.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{BPE의 작은 예}
+\w{low} $5$번, \w{lower} $2$번, \w{newest} $6$번, \w{widest} $3$번 (\texttt{bpe\_tokens.py}의 2번 셀).
+\begin{center}
+\ttfamily\footnotesize
+\begin{tabular}{@{}cll@{}}
+\toprule
+\sffamily 합치기 & \sffamily 합친 쌍 (나온 횟수) & \sffamily 말뭉치의 네 단어 \\
+\midrule
+& & l o w \_ \quad l o w e r \_ \quad n e w e s t \_ \quad w i d e s t \_ \\
+1 & t $+$ \_ \ (9) & l o w \_ \quad l o w e r \_ \quad n e w e s t\_ \quad w i d e s t\_ \\
+2 & s $+$ t\_ \ (9) & l o w \_ \quad l o w e r \_ \quad n e w e st\_ \quad w i d e st\_ \\
+3 & e $+$ st\_ \ (9) & l o w \_ \quad l o w e r \_ \quad n e w est\_ \quad w i d est\_ \\
+4 & o $+$ w \ (7) & l ow \_ \quad l ow e r \_ \quad n e w est\_ \quad w i d est\_ \\
+5 & l $+$ ow \ (7) & low \_ \quad low e r \_ \quad n e w est\_ \quad w i d est\_ \\
+6 & w $+$ est\_ \ (6) & low \_ \quad low e r \_ \quad n e west\_ \quad w i d est\_ \\
+7 & n $+$ e \ (6) & low \_ \quad low e r \_ \quad ne west\_ \quad w i d est\_ \\
+8 & ne $+$ west\_ \ (6) & low \_ \quad low e r \_ \quad newest\_ \quad w i d est\_ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item 횟수가 같으면 알파벳 순서로 뒤에 오는 쌍을 고른다 (1번: \w{e}$+$\w{s}, \w{s}$+$\w{t}도 $9$번).
+\item 말뭉치에 없던 \w{lowest}는 배운 합치기를 같은 순서로 적용해 \w{low} \w{est\_}, 곧 아는 토큰 두 개가 된다.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{PTB에 BPE 적용하기}
+학습 데이터 (\w{<unk>}를 뺀 $842{,}501$단어, 서로 다른 단어 $9{,}998$개)의 글자는 끝 표시까지 $47$종.
+$1{,}000$번 합치면 토큰은 $1{,}047$종이 된다 (\texttt{bpe\_tokens.py}의 3, 4번 셀).
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.56\textwidth}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrl@{}}
+\toprule
+단어 & 나온 횟수 & 토큰 \\
+\midrule
+\w{the} & $50{,}770$ & \w{the\_} \\
+\w{company} & $2{,}680$ & \w{company\_} \\
+\w{international} & $467$ & \w{international\_} \\
+\w{toyota} & $30$ & \w{to}\ \ \w{y}\ \ \w{o}\ \ \w{t}\ \ \w{a\_} \\
+\w{galvanized} & $11$ & \w{g}\ \ \w{al}\ \ \w{v}\ \ \w{an}\ \ \w{iz}\ \ \w{ed\_} \\
+\w{unbelievable} & $0$ & \w{un}\ \ \w{be}\ \ \w{li}\ \ \w{ev}\ \ \w{able\_} \\
+\w{tokenization} & $0$ & \w{to}\ \ \w{k}\ \ \w{en}\ \ \w{iz}\ \ \w{ation\_} \\
+\w{chatgpt} & $0$ & \w{ch}\ \ \w{at}\ \ \w{g}\ \ \w{pt\_} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.42\textwidth}
+\small
+\begin{itemize}
+\item 흔한 단어는 토큰 하나 ($9{,}998$개 중 $327$개), 드문 단어는 여러 조각.
+  \w{<unk>}가 필요 없다.
+\item 단어 하나가 글자로는 평균 $5.63$개, 토큰으로는 $1.76$개.
+  어휘는 약 $1/10$인데 글은 $1.76$배 길어질 뿐이다.
+\item BPE는 \textbf{세기만} 한다. 학습되는 가중치가 없다.
+\item 실제 GPT는 byte에서 시작한다. GPT-2, GPT-3의 어휘는 $50{,}257$개.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\subsection{작은 GPT에서 대화형 언어모델로}
+
+\begin{frame}{Encoder만 쓰는 모델, Decoder만 쓰는 모델}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{remarkbox}[Encoder만 쓰는 모델: BERT 등]
+\small
+\begin{itemize}
+\item causal mask 없이 문장 전체를 양쪽에서 본다.
+\item 글을 이어 쓰지 못한다. 분류나 검색에 쓴다.
+\item 단어 몇 개를 가리고 양쪽 맥락으로 맞히게 학습한다 (3절의 CBOW와 닮았다).
+\end{itemize}
+\end{remarkbox}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{keybox}[Decoder만 쓰는 모델: GPT 등]
+\small
+\begin{itemize}
+\item 이 절에서 만든 모델이다.
+\item 앞의 토큰들로 다음 토큰을 맞히며 학습한다.
+\item 한 토큰씩 뽑아 글을 이어 쓴다.
+\end{itemize}
+\end{keybox}
+\end{column}
+\end{columns}
+\vskip2mm
+ChatGPT 같은 대화형 언어모델은 두 번째이다.
+\texttt{gpt\_ptb.py}의 모델과 구조가 같고, 다른 것은 \textbf{크기}와 \textbf{학습 단계}이다.
+\end{frame}
+
+\begin{frame}{크기: \texttt{gpt\_ptb.py}와 GPT-3}
+구조가 논문으로 공개된 GPT-3 (2020년)와 비교하면 다음과 같다.
+\begin{center}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+& \texttt{gpt\_ptb.py} & GPT-3 (2020) \\
+\midrule
+가중치 수 & $226$만 & $1{,}750$억 \\
+블록 수 $N$ & $2$ & $96$ \\
+벡터의 차원 $d$ & $100$ & $12{,}288$ \\
+head 수 & $4$ & $96$ \\
+context length & 단어 $64$개 & 토큰 $2{,}048$개 \\
+어휘 & 단어 $10{,}000$개 & 토큰 $50{,}257$개 \\
+학습에 쓴 글 & 단어 $93$만 개 & 토큰 약 $3{,}000$억 개 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{크게 만들면 좋아진다: 스케일링 법칙}
+\small
+\begin{itemize}
+\item 가중치 수, 학습에 쓴 토큰 수, 계산량을 늘리면 테스트 loss가 \textbf{거듭제곱 법칙}을 따라
+  꾸준히 줄어든다 (2020년). 크기만 키우면 예측 가능하게 좋아진다. 언어모델이 빠르게 커진 이유이다.
+\item \textbf{토큰 수}는 학습 데이터를 토큰으로 나눈 \textbf{총 개수}이다. 같은 토큰도 나올 때마다 센다.
+  토큰의 종류 수인 어휘 수 $V$가 아니다.
+\item 같은 계산량이면 모델만 키우기보다 데이터도 함께 늘리는 것이 낫다 (2022년).
+  학습 토큰 수를 \textbf{가중치 수의 약 $20$배}로 하는 것이 가장 좋았다
+  (예: 가중치 $700$억 개에 토큰 $1.4$조 개).
+\item 지금은 작은 모델을 그보다 훨씬 많은 토큰으로 학습하는 경우가 많다.
+  모델이 작을수록 쓸 때 (추론) 비용이 싸기 때문이다.
+\end{itemize}
+\begin{remarkbox}[이 단원의 실험도 같은 방향을 보인다]
+PTB의 $93$만 단어로는 \w{king}--\w{queen}을 풀지 못했고 (4절), 작은 GPT의 퍼플렉서티도 $140$ 근처였다.
+\end{remarkbox}
+\end{frame}
+
+\begin{frame}{학습 단계}
+\small
+사전학습만 한 모델은 글을 이어 쓸 뿐, 질문에 답하지 않는다.
+``한국의 수도는?''을 주면 답 대신 비슷한 질문을 몇 개 더 이어 쓸 수도 있다.
+\begin{enumerate}
+\item \textbf{사전학습} (pre-training): 많은 글로 다음 토큰 맞히기를 학습한다. GPT의 P가 이것이다.
+  계산의 대부분이 여기에 들고, 언어와 지식은 주로 이 단계에서 배운다.
+\item \textbf{지도 미세조정} (supervised fine-tuning, SFT): 질문 (지시)과 좋은 답을 사람이 써 둔 예로
+  더 학습한다. 지시와 답의 쌍으로 하므로 instruction tuning이라고도 한다.
+  loss는 그대로 다음 토큰의 cross-entropy이고, 데이터만 다르다.
+\item \textbf{선호 학습} (RLHF 등): 사람이 두 답을 비교해 고른 것을 흉내 내는 점수 모델 (reward model)을
+  학습하고, 그 점수가 높은 답을 내도록 강화학습으로 조정한다 (InstructGPT, ChatGPT, 2022년).
+  점수 모델 없이 비교 데이터로 바로 학습하는 DPO도 많이 쓴다.
+\end{enumerate}
+\begin{keybox}
+대화도 글 이어 쓰기이다. \w{<user>} 질문 \w{<assistant>} 답 \dots\ 같은 특별한 토큰으로 구분한
+하나의 긴 글이고, 사용자의 질문이 prompt, 모델이 그 뒤에 이어 쓴 글이 답이다.
+\end{keybox}
+\end{frame}
+
+\begin{frame}{최근의 흐름}
+\small
+구조는 이 절의 Decoder 블록 그대로이고, 쓰는 방법이 넓어지고 있다.
+\begin{itemize}
+\item \textbf{prompt 안에서 배우기} (in-context learning): 예를 몇 개 보여 주면 가중치를 바꾸지 않고도
+  그 형식의 과제를 푼다 (GPT-3). 어텐션으로 prompt 안의 예를 참고하기 때문이다.
+\item \textbf{답하기 전에 생각하기} (reasoning model): 풀이 과정을 길게 먼저 쓰게 한다.
+  정답을 확인할 수 있는 문제로 강화학습을 하여 키운다 (2024년 이후).
+\item \textbf{긴 context}: $2{,}048$토큰에서 수십만--백만 토큰으로. RoPE를 늘리는 방법,
+  FlashAttention, KV cache를 줄이는 방법이 가능하게 했다.
+\item \textbf{도구와 검색}: 검색 (RAG), 코드 실행. 여러 단계를 스스로 계획하고 실행하면 agent.
+\item \textbf{글 밖으로}: 그림을 patch로 나누어 토큰처럼 읽는다 (Vision Transformer, multimodal).
+\end{itemize}
+\begin{thinkbox}[남은 한계]
+다음 토큰을 그럴듯하게 맞히도록 학습했으므로 사실이 아닌 내용을 자신 있게 쓰기도 한다 (hallucination).
+검색으로 근거를 붙이거나 답을 검증하는 방법이 함께 쓰인다.
+\end{thinkbox}
+\end{frame}
+
+\subsection{단원 전체의 정리}
+
+\begin{frame}{단원 전체의 정리: 문제와 해결}
+\begin{center}
+\small
+\begin{tabular}{@{}p{64mm}p{58mm}l@{}}
+\toprule
+문제 & 해결 & 절 \\
+\midrule
+단어는 숫자가 아니다 & 맥락을 세어 만든 단어 벡터 & 1, 2 \\
+큰 말뭉치에서는 세어 만든 행렬을 다루기 어렵다 & 맞히면서 배운다: word2vec & 3, 4 \\
+문장은 길이가 제각각이고 순서가 있다 & 은닉 상태로 요약하며 읽는다: RNN & 5, 6 \\
+먼 단어의 gradient가 사라진다 & 기억 셀과 게이트: LSTM & 7 \\
+문장을 받아 문장을 내야 한다 & Encoder와 Decoder: seq2seq & 8 \\
+벡터 하나에 긴 문장을 담지 못한다 & 필요한 곳을 골라 본다: 어텐션 & 9 \\
+RNN은 한 단어씩 순서대로 계산한다 & 어텐션만 쓴다: Transformer & 10 \\
+어휘에 없는 단어를 다루지 못한다 & 단어 조각: 토큰 & 11 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{keybox}[바뀌지 않은 것]
+\textbf{글의 일부를 가리고 맞히게 하면, 맞히는 데 필요한 것을 신경망이 스스로 배운다.}
+word2vec은 가운데 단어를, RNN과 GPT는 다음 단어를 맞혔다.
+\end{keybox}
+\end{frame}
+
+\begin{frame}{생각의 흐름}
+\small
+두 질문을 수십 년 동안 조금씩 더 잘 풀어 온 역사이다:
+\textbf{``단어의 뜻을 어떻게 숫자로 담을까''}와 \textbf{``문맥을 어떻게 섞을까''}.
+\begin{enumerate}
+\item \textbf{``단어의 뜻은 주변 단어가 정한다.''} 분포 가설 $\to$ 동시발생 행렬, PMI, SVD $\to$ word2vec (1--4절).
+\item \textbf{``앞 단어들을 기억하며 읽자.''} RNN, 그리고 게이트로 기억을 지키는 LSTM (5--7절).
+\item \textbf{``요약 벡터 하나로는 부족하다.''} 필요한 곳을 직접 골라 보는 어텐션 (8--9절).
+\item \textbf{``기억을 내용으로 찾자.''} query로 비슷한 key를 찾아 value를 꺼내는 부드러운 조회 (10.2절).
+\item \textbf{``순서대로 읽을 필요가 있나?''} RNN 없이 어텐션만으로: Transformer (10절).
+\item \textbf{``크게 키우고 많이 읽히자.''} Decoder만 쌓아 아주 많은 글로 학습한 GPT, 여기에
+  지도 미세조정과 선호 학습을 더한 대화형 언어모델 (11절).
+\end{enumerate}
+\vskip1mm
+설계자는 ``동사는 주어를 찾는다'' 같은 문법을 넣지 않았다. 그런데 학습된 head 가운데 동사에서 목적어를,
+대명사에서 가리키는 명사를 보는 head가 발견되기도 한다.
+분포 가설에서 출발한 길이 언어학으로 한 바퀴 돌아온 셈이다.
+\end{frame}
+
+\begin{frame}{10--11절 정리 (1)}
+\begin{mlbox}[10--11절 정리]
+\begin{itemize}
+\item 어텐션을 query, key, value로 나누어 보면, self-attention은 셋을 모두 한 문장의 $X$에서 만든 것이다:
+  $O=\softmax(QK\T/\sqrt d)\,V$. 가중치 $A$는 입력마다 새로 계산되고, $W_Q,W_K,W_V$가 학습된다.
+\item causal mask는 미래를 가려 언어모델이 정답을 보지 못하게 한다. 위치 정보는 위치 벡터로 넣는다.
+\item Transformer의 블록은 multi-head attention, Feed Forward, 그리고 둘을 감싸는 add \& norm이다.
+  어텐션은 위치끼리 섞고, Feed Forward는 위치마다 가공한다.
+\item 번역 Transformer는 Encoder의 출력 $H$로 Decoder의 cross-attention이 key와 value를 만든다.
+\end{itemize}
+\end{mlbox}
+\end{frame}
+
+\begin{frame}{10--11절 정리 (2)}
+\begin{mlbox}[10--11절 정리]
+\begin{itemize}
+\item causal mask를 쓴 블록만 쌓아 다음 단어 맞히기를 학습한 것이 GPT이다.
+  입력, 정답, loss, 생성 방법은 RNN 언어모델과 같다.
+\item 생성할 때는 앞 위치의 key와 value를 저장해 두고 (KV cache) 새 토큰만 계산한다.
+\item 지금의 언어모델은 토큰 (단어 조각)을 단위로 쓰고, 크게 만들어 사전학습한 뒤
+  지도 미세조정과 선호 학습을 더한다.
+\end{itemize}
+\end{mlbox}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,16 @@
+\begin{tikzpicture}[x=1mm,y=1mm]
+% the attention layer of section 9, with the three roles named
+\node[lay=attc,minimum width=46mm] (w) at (0,0) {1. scores and weights\\$s_j=\vect q\cdot\vect k_j,\ \ \vect a=\softmax(\vect s)$};
+\node[lay=attc,minimum width=46mm] (s) at (0,20) {2. weighted sum\\$\vect o=\sum_j a_j\vect v_j$};
+\draw[ar] (w) -- node[right,lab] {$\vect a$} (s);
+\draw[ar] (s) -- (0,33) node[above] {output $\vect o$};
+% query
+\node[lab] (q) at (0,-17) {\textbf{query} $\vect q$\\[-1pt]{\footnotesize what I am looking for}};
+\draw[ar] (q) -- (w);
+% keys and values
+\node[lab,anchor=east] (k) at (-36,0) {\textbf{keys} $\vect k_1,\dots,\vect k_T$\\[-1pt]{\footnotesize compared with the query}};
+\node[lab,anchor=east] (v) at (-36,20) {\textbf{values} $\vect v_1,\dots,\vect v_T$\\[-1pt]{\footnotesize what is added up}};
+\draw[ar] (k) -- (w); \draw[ar] (v) -- (s);
+% section 9
+\node[lab,anchor=west,align=left,text=hotc!80!black] at (30,10) {in section 9:\\$\vect q=\vect h$ (decoder)\\$\vect k_j=\vect v_j=\vect{hs}_j$ (encoder)};
+\end{tikzpicture}

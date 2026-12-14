@@ -1,0 +1,66 @@
+\begin{tikzpicture}[x=1mm,y=1mm]
+% GPT from the input words to the loss, with the path of backpropagation
+\tikzset{W/.style={lay=#1,minimum width=100mm,minimum height=7mm,font=\small},
+         M/.style={lay=#1,minimum width=76mm,minimum height=7mm,font=\small},
+         S/.style={lay=#1,minimum width=24mm,minimum height=7mm,font=\small},
+         an/.style={draw=black!50,fill=yellow!25,rounded corners=2pt,minimum width=100mm,minimum height=5mm,font=\footnotesize},
+         res/.style={->,thick,black!55},
+         shp/.style={font=\scriptsize,text=black!60,anchor=west,align=left},
+         bp/.style={->,line width=1.2pt,hotc!80!black,dashed}}
+% ---------------- input ----------------
+\foreach \w [count=\i] in {the,cat,sat,on} \node[tok] (in\i) at ({25*\i-5},0) {\w};
+\node[shp] at (112,0) {input words\\IDs $(B,T)$};
+\node[W=black] (emb) at (57.5,12) {word embedding $+$ position embedding: $\vect x_t=E[w_t]+\vect p_t$};
+\foreach \i in {1,...,4} \draw[ar] (in\i) -- (in\i|-emb.south);
+\node[shp] at (112,12) {$X$: $(B,T,d)$};
+% ---------------- block ----------------
+\node[S=tokc] (q) at (22,28) {$Q=XW_Q$};
+\node[S=tokc] (k) at (58,28) {$K=XW_K$};
+\node[S=tokc] (v) at (95,28) {$V=XW_V$};
+\draw[ar] (emb.north-|q) -- (q); \draw[ar] (emb.north-|k) -- (k); \draw[ar] (emb.north-|v) -- (v);
+\node[M=hotc,align=center] (s) at (45,42) {scores $S=QK\T/\sqrt{d_h}$\\causal mask: $s_{ij}=-\infty$ for $j>i$};
+\draw[ar] (q) -- (q|-s.south); \draw[ar] (k) -- (k|-s.south);
+\node[M=attc] (a) at (45,55) {weights $A=\softmax(S)$, each row};
+\draw[ar] (s) -- (a);
+\node[W=attc] (o) at (57.5,66) {$O=AV$ (row $i$: $\vect o_i=\sum_{j\le i}a_{ij}\vect v_j$), join the heads, $\times W_O$};
+\draw[ar] (a) -- (a|-o.south);
+\draw[ar] (v) -- (v|-o.south);
+\node[an] (n1) at (57.5,80) {add \& norm: $Y=\mathrm{LayerNorm}(X+\mathrm{MultiHead}(X))$};
+\draw[ar] (o) -- (n1);
+\node[W=tokc] (ff) at (57.5,91) {feed forward at every position: Linear $d\to4d$, ReLU, Linear $4d\to d$};
+\draw[ar] (n1) -- (ff);
+\node[an] (n2) at (57.5,102) {add \& norm: $Z=\mathrm{LayerNorm}(Y+\mathrm{FeedForward}(Y))$};
+\draw[ar] (ff) -- (n2);
+\draw[res] (57.5,19.5) -| (2,80) -- (n1.west);
+\draw[res] (57.5,85.5) -| (2,102) -- (n2.west);
+\begin{scope}[on background layer]
+\node[draw=black!40,fill=black!3,rounded corners,fit=(q)(v)(s)(o)(n2)(n1),inner xsep=8mm,inner ysep=3mm] (blk) {};
+\node[draw=attc!70!black,dashed,rounded corners,fit=(q)(v)(s)(o),inner xsep=2mm,inner ysep=1.5mm] (mha) {};
+\end{scope}
+\node[font=\footnotesize\bfseries,anchor=south west,text=attc!80!black,inner sep=1pt] at (mha.north west) {masked multi-head self-attention};
+\node[lab,anchor=east,font=\small\bfseries] at (blk.west|-0,54) {$N\times$};
+\node[shp] at (112,66) {$(B,T,d)$};
+\node[shp] at (112,102) {$(B,T,d)$};
+% ---------------- output ----------------
+\node[W=black] (lin) at (57.5,119) {Linear $d\to V$: scores of every word in the vocabulary};
+\draw[ar] (n2) -- (lin);
+\node[shp] at (112,119) {$(B,T,V)$};
+\node[W=black] (sm) at (57.5,130) {softmax at every position};
+\draw[ar] (lin) -- (sm);
+\foreach \t [count=\i] in {cat,sat,on,the} {
+  \node[font=\footnotesize] (y\i) at ({25*\i-5},141) {$\vect y_{\i}$};
+  \draw[ar] (sm.north-|y\i) -- (y\i);
+  \node[lay=hotc,minimum width=22mm,minimum height=9mm,font=\scriptsize,align=center,inner sep=1pt] (ce\i) at ({25*\i-5},155) {$L_{\i}=-\log y_{\i}[\texttt{\t}]$\\answer: \texttt{\t}};
+  \draw[ar] (y\i) -- (ce\i);
+}
+\node[shp] at (112,141) {probabilities of\\the next word};
+\node[shp] at (112,155) {cross-entropy;\\answer = input\\shifted by one};
+\node[lay=hotc,minimum width=62mm,minimum height=8mm,font=\small\bfseries] (L) at (57.5,171) {loss $L=\frac1{BT}\sum L_i$ (mean of all positions)};
+\foreach \i in {1,...,4} \draw[ar] (ce\i) -- (ce\i|-L.south);
+\node[shp] at (112,171) {one number};
+% ---------------- backpropagation ----------------
+\draw[bp] (L.west) -| (-13,12) -- (emb.west);
+\node[lab,rotate=90,text=hotc!80!black,font=\footnotesize\bfseries] at (-21,105) {backpropagation};
+\foreach \yy/\t in {155/{$\vect y_i-\vect t_i$},119/{$W_{\text{out}}$},91/{FFN},66/{$W_O,W_V$},42/{$W_Q,W_K$},22/{$E,\ \vect p_t$}}
+  \node[font=\scriptsize,text=hotc!80!black,fill=white,inner sep=1pt] at (-13,\yy) {\t};
+\end{tikzpicture}

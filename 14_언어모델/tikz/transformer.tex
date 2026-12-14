@@ -22,7 +22,7 @@
 \node[B=black] (din) at (68,0) {embedding + position};
 \node[B=attc] (dsa) at (68,17) {masked self-attention};
 \node[an] (dan1) at (68,26) {add \& norm};
-\node[B=hotc] (dca) at (68,37) {attention to the encoder};
+\node[B=hotc] (dca) at (68,37) {cross-attention};
 \node[an] (dan2) at (68,46) {add \& norm};
 \node[B=tokc] (dff) at (68,57) {feed forward};
 \node[an] (dan3) at (68,66) {add \& norm};
@@ -41,5 +41,5 @@
 \node[lab,font=\bfseries] at (68,-20) {Decoder};
 % encoder output -> decoder attention
 \draw[ar=hotc,line width=1.3pt] (ean2.north) |- (34,52) -- (34,37) -- (dca.west);
-\node[lab,text=hotc!80!black,anchor=south west] at (2,52.3) {key, value};
+\node[lab,text=hotc!80!black,anchor=south west] at (2,52.3) {encoder output $H$\\(used as key, value)};
 \end{tikzpicture}

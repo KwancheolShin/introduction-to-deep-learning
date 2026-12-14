@@ -1,0 +1,11 @@
+\begin{tikzpicture}[x=0.88mm,y=1mm]
+% one 100-dimensional query vector cut into 4 pieces of 25: piece m goes to head m
+\foreach \m/\c in {0/tokc,1/attc,2/grnc,3/hotc} {
+  \draw[draw=\c!70!black,fill=\c!15] (\m*25,0) rectangle ++(25,6);
+  \node[font=\scriptsize] at (\m*25+12.5,3) {\the\numexpr\m*25+1\relax--\the\numexpr\m*25+25\relax};
+  \draw[ar=\c!80!black] (\m*25+12.5,0) -- (\m*25+12.5,-9);
+  \node[lab,anchor=north] at (\m*25+12.5,-9.5) {head \the\numexpr\m+1\relax};
+}
+\node[lab,anchor=east] at (-2,3) {$\vect q_i$ ($d=100$)\\[-1pt]{\footnotesize components}};
+\node[lab,anchor=west,align=left] at (104,-6) {each head: scores of\\$25$-dimensional pieces,\\divided by $\sqrt{25}$};
+\end{tikzpicture}

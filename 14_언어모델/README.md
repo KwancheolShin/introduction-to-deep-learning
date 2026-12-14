@@ -18,6 +18,9 @@
     10. 어텐션만으로: Transformer
     11. GPT: Transformer로 만든 언어모델
 - `slides_lm1.pdf`, `slides_lm2.pdf`, `slides_lm3.pdf` : 강의 슬라이드. 노트의 1–4절, 5–8절, 9–11절 (`slides_lm1.tex` 등, 공통 설정은 `slides_preamble.tex`)
+- `sec10_11_transformer_gpt.pdf` : 10–11절 (Transformer, GPT)을 새로 자세히 쓴 강의 노트 (`sec10_11_transformer_gpt.tex`).
+  self-attention을 손으로 계산할 수 있는 예 "the cat sat"으로 한 단계씩 만들고, Transformer 블록, 번역 Transformer, GPT의 학습과 구현까지 다룬다.
+- `slides_sec10_11.pdf` : 위 노트를 따른 10–11절 강의 슬라이드 (`slides_sec10_11.tex`)
 - `code/` : 노트의 모든 코드. `code/` 폴더에서 실행하면 그림은 `figures/`에 저장된다.
 - `figures/` : 노트와 슬라이드에 들어간 그래프 (코드가 만든 것)
 - `tikz/` : 노트와 슬라이드에 들어간 그림 (TikZ, `main.tex`와 슬라이드가 읽어 들인다)
@@ -34,7 +37,8 @@
 | `rnnlm_ptb.py` | RNN과 LSTM 언어모델, 문장 생성, PTB (GPU 권장) |
 | `seq2seq_addition.py` | 덧셈을 배우는 seq2seq: 기본, 입력 뒤집기, 엿보기 (GPU 권장) |
 | `attention_date.py` | 어텐션을 넣은 seq2seq로 날짜 형식 바꾸기, 어텐션 가중치 그림 (GPU 권장) |
-| `lm_tiny.py` | 손으로 따라갈 수 있는 작은 예: self-attention, 위치 벡터 (사인파 포함), temperature, top-k와 top-p, LayerNorm, √d로 나누는 이유 |
+| `lm_tiny.py` | 손으로 따라갈 수 있는 작은 예: self-attention, 위치 벡터 (사인파 포함, 위치는 1부터), temperature, top-k와 top-p, LayerNorm, √d로 나누는 이유 |
+| `transformer_steps.py` | 10–11절의 손 계산 예: "the cat sat"의 self-attention, √d, causal mask, multi-head, KV cache, 어텐션의 역전파, 위치 벡터 |
 | `gpt_ptb.py` | 작은 GPT (Decoder만 쓰는 Transformer) 언어모델, PTB (GPU 권장) |
 | `bpe_tokens.py` | BPE로 토큰 만들기: 작은 예와 PTB |
 | `figures_extra.py` | 설명용 그래프: 차원 축소, 오답 샘플링 분포, RNN의 기울기, 퍼플렉서티, 어텐션 가중치 |

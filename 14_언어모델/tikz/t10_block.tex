@@ -1,0 +1,47 @@
+\begin{tikzpicture}[x=1mm,y=1mm]
+% one Transformer block (eq. block), bottom to top, with the next block above
+\tikzset{B/.style={lay=#1,minimum width=40mm,minimum height=7.5mm},
+         pl/.style={circle,draw=black!70,fill=white,inner sep=0pt,minimum size=5.5mm,font=\small},
+         ln/.style={draw=black!50,fill=yellow!25,rounded corners=2pt,minimum width=40mm,minimum height=6mm,font=\small},
+         res/.style={->,thick,black!55},
+         sh/.style={lab,text=black!60,anchor=west}}
+% input
+\node[B=tokc] (x) at (0,0) {$X$};
+\node[sh] at (31,0) {$T\times d$};
+% attention half
+\node[B=attc] (mh) at (0,15) {multi-head attention};
+\node[sh] at (31,15) {$T\times d$};
+\node[pl] (p1) at (0,26) {$+$};
+\node[ln] (n1) at (0,35) {LayerNorm};
+\draw[ar] (x) -- (mh); \draw[ar] (mh) -- (p1); \draw[ar] (p1) -- (n1);
+\draw[res] (0,6.5) -| (-27,26) -- (p1.west);
+\node[lab,text=black!60,anchor=east] at (-31,17) {residual\\[-1pt]$X$};
+\node[lab] (y) at (0,44) {$Y$};
+\draw[ar] (n1) -- (y);
+\node[sh] at (31,44) {$T\times d$};
+% feed forward half
+\node[B=tokc] (l1) at (0,56) {Linear};
+\node[sh] at (31,56) {$d\to 4d$};
+\node[B=tokc,minimum width=24mm] (re) at (0,67) {ReLU};
+\node[B=tokc] (l2) at (0,78) {Linear};
+\node[sh] at (31,78) {$4d\to d$};
+\draw[ar] (y) -- (l1); \draw[ar] (l1) -- (re); \draw[ar] (re) -- (l2);
+\node[pl] (p2) at (0,89) {$+$};
+\node[ln] (n2) at (0,98) {LayerNorm};
+\draw[ar] (l2) -- (p2); \draw[ar] (p2) -- (n2);
+\draw[res] (0,48) -| (-27,89) -- (p2.west);
+\node[lab,text=black!60,anchor=east] at (-31,68) {residual\\[-1pt]$Y$};
+\node[lab] (z) at (0,108) {$Z$};
+\draw[ar] (n2) -- (z);
+\node[sh] at (31,108) {$T\times d$};
+% brackets naming the two halves
+\draw[decorate,decoration={brace,amplitude=4pt},thick,black!60] (50,37) -- (50,11) node[midway,right=3pt,lab,text=black] {mixes positions\\(attention)};
+\draw[decorate,decoration={brace,amplitude=4pt},thick,black!60] (50,100) -- (50,51) node[midway,right=3pt,lab,text=black] {processes each\\position alone\\(feed forward)};
+% block frame
+\begin{scope}[on background layer]
+\node[draw=black!40,fill=black!3,rounded corners,fit=(mh)(n2)(l1),inner xsep=9mm,inner ysep=3mm] (BB) {};
+\end{scope}
+\node[lab,anchor=south west,font=\small\bfseries] at (BB.north west) {block $k$};
+% next block
+\draw[ar,dashed] (z) -- (0,118) node[above,lab] {next block: $Z$ is its $X$};
+\end{tikzpicture}

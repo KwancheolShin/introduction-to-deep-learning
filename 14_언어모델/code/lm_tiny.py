@@ -98,24 +98,25 @@ p_topp = np.zeros_like(p); p_topp[keep] = p[keep]
 print("cumulative p (sorted):", cum)
 print("top-p (p = 0.9):", p_topp / p_topp.sum())
 
-# %% 7. Sinusoidal position vectors (the original Transformer)
+# %% 7. Sinusoidal position vectors (the original Transformer); positions are counted from 1, as in the notes
 def sinusoidal(n_pos, d):
-    pos = np.arange(n_pos)[:, None]
+    pos = np.arange(1, n_pos + 1)[:, None]          # positions t = 1, ..., n_pos
     i = np.arange(0, d, 2)[None, :]
     P = np.zeros((n_pos, d))
     P[:, 0::2] = np.sin(pos / 10000 ** (i / d))
     P[:, 1::2] = np.cos(pos / 10000 ** (i / d))
     return P
 
-print("positions 0-3, d = 4:\n", sinusoidal(4, 4))
+print("positions 1-3, d = 4:\n", sinusoidal(3, 4))
 P = sinusoidal(100, 64)
-print("p_t . p_(t+k) for t = 0, 10, 50:")
+print("p_t . p_(t+k) for t = 1, 11, 51:")
 for k in [1, 5, 20]:
-    print(f"  k = {k:2d}:", [round(float(P[t] @ P[t + k]), 4) for t in (0, 10, 50)])
+    print(f"  k = {k:2d}:", [round(float(P[t - 1] @ P[t - 1 + k]), 4) for t in (1, 11, 51)])
 
 import matplotlib.pyplot as plt
-fig, ax = plt.subplots(figsize=(7, 2.8))
-im = ax.imshow(sinusoidal(60, 64).T, aspect="auto", cmap="RdBu_r", vmin=-1, vmax=1)
-ax.set_xlabel("position t"); ax.set_ylabel("component of p_t")
+# one row per position, as the word vectors are stacked as rows of X in the notes
+fig, ax = plt.subplots(figsize=(5.2, 4.4))
+im = ax.imshow(sinusoidal(60, 64), aspect="auto", cmap="RdBu_r", vmin=-1, vmax=1, extent=(-0.5, 63.5, 60.5, 0.5))
+ax.set_xlabel("component of p_t"); ax.set_ylabel("position t (row p_t)")
 fig.colorbar(im, ax=ax, fraction=0.03)
 fig.tight_layout(); fig.savefig("../figures/sinusoidal_positions.png", dpi=150)

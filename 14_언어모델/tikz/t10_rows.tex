@@ -1,0 +1,18 @@
+\begin{tikzpicture}[x=13mm,y=9mm]
+% weights A of "the cat sat" (transformer_steps.py, cell 1): row = query word, column = key/value word
+\def\ws{the,cat,sat}
+\foreach \w [count=\j] in \ws \node[font=\ttfamily] at (\j-0.5,0.4) {\w};
+\node[lab] at (1.5,1.05) {words that are looked at (key, value)};
+\node[lab,rotate=90] at (-1.35,-1.5) {word that looks (query)};
+\foreach \w/\a/\b/\c [count=\i] in {the/0.3333/0.3333/0.3333,cat/0.3333/0.3333/0.3333,sat/0.1065/0.7870/0.1065} {
+  \node[font=\ttfamily,anchor=east] at (-0.15,-\i+0.5) {\w};
+  \foreach \x [count=\j] in {\a,\b,\c} {
+    \pgfmathtruncatemacro{\sh}{round(85*\x)}
+    \draw[fill=attc!\sh] (\j-1,-\i) rectangle (\j,-\i+1);
+    \node[font=\small] at (\j-0.5,-\i+0.5) {$\x$};
+  }
+}
+\node[lab,anchor=west,align=left] at (3.3,-0.5) {\texttt{the}, \texttt{cat}: query $=\vect 0$, so all scores are $0$\\and the weights are equal (an average)};
+\node[lab,anchor=west,align=left] at (3.3,-2.5) {\texttt{sat}: looks mostly at \texttt{cat}};
+\node[lab,anchor=west] at (3.3,-1.5) {each row sums to $1$};
+\end{tikzpicture}

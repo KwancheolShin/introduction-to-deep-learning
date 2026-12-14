@@ -1,0 +1,26 @@
+\begin{tikzpicture}[x=1mm,y=1mm]
+% multi-head attention with h heads, drawn bottom to top like the other structure figures
+% input
+\node[lay=tokc,minimum width=20mm] (x) at (0,0) {$X$};
+\node[lab,text=black!60,anchor=west] at (12,0) {$T\times d$};
+% heads side by side
+\foreach \n/\xx/\s in {h1/-42/1,h2/-10/2,hh/46/h}{
+  \node[lay=attc,minimum width=30mm] (\n) at (\xx,20) {head $\s$\\{\small $W_Q^{(\s)},W_K^{(\s)},W_V^{(\s)}$}};
+  \draw[ar] (x.north) -- (\n.south);
+}
+\node[lab] at (18,20) {$\cdots$};
+% concatenation: one block per head, joined side by side
+\foreach \n/\xx/\s in {h1/-42/1,h2/-10/2,hh/46/h}{
+  \node[draw=attc!70!black,fill=attc!15,minimum width=32mm,minimum height=7mm,inner sep=0pt] (o\n) at (\xx,42) {$O^{(\s)}$};
+  \draw[ar] (\n.north) -- node[right,lab,text=black!60] {$T\times d_h$} (o\n.south);
+}
+\node[draw=attc!70!black,fill=attc!15,minimum width=24mm,minimum height=7mm,inner sep=0pt] (od) at (18,42) {$\cdots$};
+\draw[black!70,thick,rounded corners=2pt] (-58,38.5) rectangle (62,45.5);
+\node[lab,anchor=west] at (64,42) {concatenate\\[-1pt]{\color{black!60}$T\times(h\,d_h)$}};
+% output projection
+\node[lay=tokc,minimum width=20mm] (wo) at (0,60) {$\times\,W_O$};
+\draw[ar] (0,45.5) -- (wo.south);
+\node[lab,text=black!60,anchor=west] at (12,60) {$(h\,d_h)\times d$};
+\draw[ar] (wo.north) -- (0,74) node[above] {output};
+\node[lab,text=black!60,anchor=west] at (12,72) {$T\times d$};
+\end{tikzpicture}

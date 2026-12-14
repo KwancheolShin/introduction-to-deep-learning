@@ -1,0 +1,49 @@
+\begin{tikzpicture}[x=1mm,y=1mm]
+% two panels: (1) RNN with attention on top (section 9), (2) self-attention with no LSTM layer (section 10)
+\tikzset{layerbox/.style={draw=black!45,dashed,rounded corners=2pt},
+         laylab/.style={font=\scriptsize,text=black!60,rotate=90,anchor=south,inner sep=1.5pt,xshift=-0.5mm}}
+% ---------- 1. RNN + attention (section 9), drawn like the attention-roles figure:
+% query h_t from the decoder LSTM below, keys and values hs from the encoder on the left, c_t on top
+\begin{scope}
+% decoder LSTM (steps t-1, t, t+1)
+\node[font=\small] (bdots) at (-12,16) {$\cdots$};
+\foreach \n/\x/\w/\lab in {bhp/0/{<eos>}/{t-1},bh/15/le/t,bhn/30/chat/{t+1}} {
+  \node[lay=tokc,minimum width=9mm] (\n) at (\x,16) {$\vect h_{\lab}$};
+  \node[tok] (x\n) at (\x,1) {\w}; \draw[ar] (x\n) -- (\n);}
+\draw[ar] (bdots) -- (bhp); \draw[ar] (bhp) -- (bh); \draw[ar] (bh) -- (bhn);
+\draw[layerbox] (-17,9) rectangle (37,23); \node[laylab] at (-17.3,16) {decoder LSTM};
+% the two stages of attention
+\node[lay=attc,minimum width=46mm,font=\scriptsize] (bw) at (15,35) {1. scores and weights\\$s_j=\vect h_t\cdot\vect{hs}_j,\ \ \vect a=\softmax(\vect s)$};
+\node[lay=attc,minimum width=46mm,font=\scriptsize] (bs) at (15,52) {2. weighted sum\\$\vect c_t=\sum_j a_j\vect{hs}_j$};
+\draw[ar] (bh) -- node[right,font=\scriptsize] {query $\vect h_t$} (bw);
+\draw[ar] (bw) -- node[right,font=\scriptsize] {$\vect a$} (bs);
+% hs passed on from the encoder ("the cat sat")
+\foreach \w/\r in {the/2,cat/1,sat/0} {
+  \draw[draw=tokc!70!black,fill=tokc!8] (-40,35+\r*6) rectangle ++(10,6);
+  \node[font=\ttfamily\tiny,anchor=east] at (-40.5,38+\r*6) {\w};}
+\draw[draw=tokc!70!black,thick] (-40,35) rectangle ++(10,18);
+\node[font=\scriptsize,align=center] at (-35,59) {$\vect{hs}$\\from the encoder};
+\draw[ar] (-30,38) -- node[below,font=\scriptsize] {keys} (bw.west |- 0,38);
+\draw[ar] (-30,49) -- node[above,font=\scriptsize] {values} (bs.west |- 0,49);
+% output: one c per decoder step; c_{t-1} and c_{t+1} come from the same two stages at steps t-1 and t+1
+\node[lay=attc,minimum width=9mm] (bc) at (15,66) {$\vect c_t$};
+\draw[ar] (bs) -- (bc);
+\foreach \x/\lab in {0/{t-1},30/{t+1}} {
+  \node[lay=attc,minimum width=9mm,dashed,text=black!60] (bcc) at (\x,66) {$\vect c_{\lab}$};
+  \draw[->,thick,black!40,dashed] (\x,0 |- bs.north) -- (bcc);}
+\node[lab,font=\small\bfseries] at (0,80) {1. LSTM + attention\\[-1pt]{\normalfont\scriptsize section 9: the decoder}};
+\node[lab,font=\scriptsize] at (0,-10) {attention on top of the decoder LSTM;\\the LSTM is still one word at a time};
+\end{scope}
+% ---------- 3. self-attention (section 10)
+\begin{scope}[xshift=62mm]
+\foreach \w [count=\i] in {the,cat,sat} {
+  \node[tok] (c\i) at (\i*15-15,15) {\w};
+  \node[lay=attc,minimum width=9mm] (co\i) at (\i*15-15,66) {$\vect o_{\i}$};}
+% the words go straight into attention: no LSTM layer in between
+\draw[layerbox,draw=attc!80!black] (-7,26) rectangle (37,56); \node[laylab,anchor=north,xshift=1mm] at (37.3,41) {self-attention layer};
+\foreach \i in {1,2,3} \foreach \j in {1,2,3} \draw[->,attc!80!black,thin] (c\j.north) -- (co\i.south);
+\node[font=\scriptsize,text=black!55,align=center] at (15,3) {no LSTM layer:\\the words go straight into attention};
+\node[lab,font=\small\bfseries] at (15,80) {2. self-attention\\[-1pt]{\normalfont\scriptsize section 10}};
+\node[lab,font=\scriptsize] at (15,-10) {one $\vect o_i$ per input word,\\all at once};
+\end{scope}
+\end{tikzpicture}

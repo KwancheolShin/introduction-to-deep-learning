@@ -1,0 +1,65 @@
+\begin{tikzpicture}[x=0.8mm,y=0.8mm]
+% the full self-attention computation for "the cat sat" (T = 3 words, d = 2), drawn bottom to top
+\tikzset{
+  hl/.style={fill=yellow!45},
+  sh/.style={font=\scriptsize,text=black!55},
+  nm/.style={font=\small\bfseries},
+  stp/.style={font=\scriptsize,align=left,anchor=west},
+}
+% a T x d block (3 rows x 2 cells of 5 x 6), lower-left corner (#1,#2), colour #3, extra drawing #4
+\newcommand{\rowsblock}[4]{%
+  #4
+  \foreach \r in {0,1,2} {\foreach \c in {0,1} {\draw[draw=#3!70!black] (#1+\c*5,#2+\r*6) rectangle ++(5,6);}}
+  \draw[draw=#3!70!black,thick] (#1,#2) rectangle ++(10,18);}
+% a T x T block (3 x 3 cells of 6), lower-left corner (#1,#2), colour #3; key words above, query words on the right
+\newcommand{\sqblock}[3]{%
+  \fill[hl] (#1,#2) rectangle ++(18,6);
+  \foreach \r in {0,1,2} {\foreach \c in {0,1,2} {\draw[draw=#3!70!black] (#1+\c*6,#2+\r*6) rectangle ++(6,6);}}
+  \draw[draw=#3!70!black,thick] (#1,#2) rectangle ++(18,18);
+  \foreach \w [count=\c from 0] in {the,cat,sat} {\node[font=\ttfamily\tiny] at (#1+3+\c*6,#2+20.5) {\w};}
+  \foreach \w/\r in {the/2,cat/1,sat/0} {\node[font=\ttfamily\tiny,anchor=west] at (#1+18.5,#2+3+\r*6) {\w};}}
+% ---------- X (bottom)
+\rowsblock{-5}{0}{black}{\fill[hl] (-5,0) rectangle ++(10,6);}
+\foreach \w/\y in {the/15,cat/9,sat/3} {\node[font=\scriptsize,anchor=east] at (-6,\y) {$\vect x_{\texttt{\w}}$};}
+\node[nm,anchor=west] at (7,12) {$X$};
+\node[sh,anchor=west] at (7,6) {$T\times d$};
+% ---------- K (left), Q (middle), V (right)
+\rowsblock{-50}{36}{tokc}{}
+\rowsblock{-5}{36}{hotc}{\fill[hl] (-5,36) rectangle ++(10,6);}
+\rowsblock{45}{36}{grnc}{}
+\foreach \w/\y in {the/51,cat/45,sat/39} {
+  \node[font=\scriptsize,anchor=east,text=tokc] at (-51,\y) {$\vect k_{\texttt{\w}}$};
+  \node[font=\scriptsize,anchor=east,text=hotc] at (-6,\y) {$\vect q_{\texttt{\w}}$};
+  \node[font=\scriptsize,anchor=east,text=grnc] at (44,\y) {$\vect v_{\texttt{\w}}$};}
+\node[nm,text=tokc] at (-45,62) {$K$ (key)};   \node[sh] at (-45,57.5) {$T\times d$};
+\node[nm,text=hotc,anchor=west] at (7,48) {$Q$ (query)}; \node[sh,anchor=west] at (7,42) {$T\times d$};
+\node[nm,text=grnc] at (50,62) {$V$ (value)};  \node[sh] at (50,57.5) {$T\times d$};
+\draw[ar] (-5,16) -- node[above,sloped,font=\scriptsize] {$\times W_K$} (-45,36);
+\draw[ar] (0,18) -- node[right,font=\scriptsize] {$\times W_Q$} (0,36);
+\draw[ar] (5,16) -- node[above,sloped,font=\scriptsize] {$\times W_V$} (50,36);
+% ---------- S
+\sqblock{-9}{72}{hotc}
+\draw[ar] (0,54) -- (0,72);
+\draw[ar] (-40,45) -- (-26,45) |- node[pos=0.25,left,font=\scriptsize] {$K^{\top}$} (-9,81);
+\node[nm,anchor=east] at (-11,88) {$S$};
+\node[sh,anchor=west] at (19,81) {$T\times T$};
+% ---------- A
+\sqblock{-9}{106}{attc}
+\draw[ar] (0,95) -- node[right,font=\scriptsize] {softmax, each row} (0,106);
+\node[nm,anchor=east] at (-11,122) {$A$};
+\node[sh,anchor=west] at (19,115) {$T\times T$};
+% ---------- O (top)
+\node[op,font=\scriptsize,minimum size=4.5mm] (mul) at (0,136) {$\times$};
+\draw[ar] (0,129) -- (mul);
+\draw[ar] (55,45) -- (64,45) |- (mul);
+\rowsblock{-5}{146}{grnc}{\fill[hl] (-5,146) rectangle ++(10,6);}
+\draw[ar] (mul) -- (0,146);
+\foreach \w/\y in {the/161,cat/155,sat/149} {\node[font=\scriptsize,anchor=west] at (6,\y) {$\vect o_{\texttt{\w}}$};}
+\node[nm] at (0,168) {$O$ (output)};
+\node[sh,anchor=east] at (-6,155) {$T\times d$};
+% ---------- step notes (right column)
+\node[stp] at (76,45) {\textbf{1.} every word gets a query,\\a key and a value\\($W_Q,W_K,W_V$: learned,\\the same for every word)};
+\node[stp] at (76,81) {\textbf{2.} scores $S=QK^{\top}/\sqrt d$\\$s_{ij}=\vect q_i\cdot\vect k_j$\\row: the word that looks\\column: the word looked at};
+\node[stp] at (76,115) {\textbf{3.} weights $A$\\row $i$: how much word $i$\\looks at each word\\(each row sums to 1)};
+\node[stp] at (76,155) {\textbf{4.} output $O=AV$\\$\vect o_i=\sum_j a_{ij}\vect v_j$:\\new vector of word $i$};
+\end{tikzpicture}

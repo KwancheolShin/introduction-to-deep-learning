@@ -1,0 +1,12 @@
+\begin{tikzpicture}[x=1mm,y=1mm]
+% a language model with a causal mask: every position predicts the next word, all positions at once
+\foreach \w/\t [count=\i] in {the/cat,cat/sat,sat/on,on/the} {
+  \node[tok] (x\i) at (\i*22,0) {\w};
+  \node[tok=hotc] (y\i) at (\i*22,30) {\t};
+}
+\node[lay=attc,minimum width=84mm,minimum height=9mm] (b) at (55,15) {self-attention with a causal mask};
+\foreach \i in {1,...,4} {\draw[ar] (x\i) -- (x\i|-b.south); \draw[ar] (y\i|-b.north) -- (y\i);}
+\node[lab,anchor=east] at (12,0) {input};
+\node[lab,anchor=east] at (12,30) {answer};
+\node[lab,anchor=west,align=left] at (104,15) {position $i$ sees\\only words $1,\dots,i$};
+\end{tikzpicture}
